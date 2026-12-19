@@ -301,10 +301,11 @@ partial class Setup : AdaptiveForm {
             file=Path.GetFullPath(file);
             var info=await Task.Run(()=>Apk.Read(file));
             string id=info.Package;
+            if(esat || title.Text.Trim()==Manusa.Title)Manusa.CheckPackage(id);
             if(selected==automatic || selected==google)
                 arm=await Task.Run(()=>Apk.RequiresArm64(file));
             string display=Target()==Bootstrap.Google?google:Target()==Bootstrap.Name?"Android 14":Target();
-            string question=simple?"Diese App installieren?\n\n"+id+"\n\nNur installieren, wenn du die Quelle kennst.":"„"+id+"“ auf „"+display+"“ installieren?\n\nFahre nur fort, wenn du der Quelle vertraust.";
+            string question=esat?"Manusa eSAT 2.0 installieren?\n\nVerwende nur Dateien direkt von Manusa. Für den Türzugriff brauchst du eine Profi-Lizenz von Manusa.":simple?"Diese App installieren?\n\n"+id+"\n\nNur installieren, wenn du die Quelle kennst.":"„"+id+"“ auf „"+display+"“ installieren?\n\nFahre nur fort, wenn du der Quelle vertraust.";
             if(MessageBox.Show(this,question,"App installieren",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){status.Text="Installation abgebrochen.";return;}
             string target=Target();
             bool managed=Bootstrap.Managed(target);
@@ -342,7 +343,7 @@ partial class Setup : AdaptiveForm {
             status.Text="Die App wird installiert. Das kann etwas dauern.";
             installed=new AndroidSession(target);
             await Task.Run(()=>{
-                try{installed.Install(file);}
+                try{installed.Install(file,id);}
                 catch{installed.Dispose();installed=null;throw;}
             });
             var existing=UpdateProfile.Load(target,id);
@@ -362,7 +363,7 @@ partial class Setup : AdaptiveForm {
     void SaveShortcuts(){
         string name=title.Text.Trim();
         if(Regex.IsMatch(name,@"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$",RegexOptions.IgnoreCase)) throw Errors.Name.Fail();
-        if(!Regex.IsMatch(name,@"\A[\p{L}\p{N}][\p{L}\p{N} _()-]{0,59}\z")) throw Errors.Name.Fail();
+        if(!AppTitle.Valid(name)) throw Errors.Name.Fail();
         string target=Target();
         string previous="--open "+target+" "+package;
         string args=previous+" \""+name+"\"";

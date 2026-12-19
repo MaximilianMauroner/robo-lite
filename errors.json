@@ -335,6 +335,24 @@
     "action": "Prüfe die Version unter „Updates“.",
     "detail": "Android hat die erwartete Version nach der Installation nicht bestätigt."
   },
+  "70": {
+    "key": "NotEsat",
+    "summary": "Das ist nicht die eSAT-App.",
+    "action": "Wähle die eSAT-Datei von Manusa.",
+    "detail": "Erwartet wird die Paket-ID com.v2msoft.esat2019. Für eine andere App im Startmenü „Andere App installieren“ wählen."
+  },
+  "71": {
+    "key": "PlayStore",
+    "summary": "Das ist ein Link zum Play Store.",
+    "action": "Bitte den Hersteller um die App-Datei oder einen direkten Downloadlink.",
+    "detail": "Eine Google-Play-Seite enthält keine installierbare Einzel-APK. Robo-Lite lädt keine Apps aus dem Play Store."
+  },
+  "72": {
+    "key": "ManusaContact",
+    "summary": "Die Kontaktseite öffnet sich nicht.",
+    "action": "Schreibe an manusa@manusa.com und frage nach eSAT.",
+    "detail": "Die Manusa-Kontaktseite konnte im Standardbrowser nicht geöffnet werden."
+  },
   "99": {
     "key": "Unknown",
     "summary": "Etwas ist schiefgegangen.",

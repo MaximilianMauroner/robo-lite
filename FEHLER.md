@@ -396,6 +396,27 @@ Prüfe die Version unter „Updates“.
 
 `UpdateFailed` · Android hat die erwartete Version nach der Installation nicht bestätigt.
 
+## Fehler 70
+
+**Das ist nicht die eSAT-App.**<br>
+Wähle die eSAT-Datei von Manusa.
+
+`NotEsat` · Erwartet wird die Paket-ID com.v2msoft.esat2019. Für eine andere App im Startmenü „Andere App installieren“ wählen.
+
+## Fehler 71
+
+**Das ist ein Link zum Play Store.**<br>
+Bitte den Hersteller um die App-Datei oder einen direkten Downloadlink.
+
+`PlayStore` · Eine Google-Play-Seite enthält keine installierbare Einzel-APK. Robo-Lite lädt keine Apps aus dem Play Store.
+
+## Fehler 72
+
+**Die Kontaktseite öffnet sich nicht.**<br>
+Schreibe an manusa@manusa.com und frage nach eSAT.
+
+`ManusaContact` · Die Manusa-Kontaktseite konnte im Standardbrowser nicht geöffnet werden.
+
 ## Fehler 99
 
 **Etwas ist schiefgegangen.**<br>

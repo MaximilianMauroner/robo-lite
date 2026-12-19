@@ -67,6 +67,7 @@ public sealed class UpdateProfile {
         Uri u;
         if(!Uri.TryCreate(url,UriKind.Absolute,out u)||u.Scheme!="https"||u.UserInfo!="")
             throw Errors.Link.Fail();
+        if(Manusa.StoreLink(u))throw Errors.PlayStore.Fail();
         return u;
     }
     public Uri Validate(){

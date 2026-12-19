@@ -21,6 +21,27 @@ class ErrorsTest {
         var local=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(local);
         try{
+            if(Manusa.PreparedFile(local)!=null)throw new Exception("Unexpected APK");
+            string staged=Path.Combine(local,"Manusa-eSAT.apk");
+            File.WriteAllText(staged,"not a real APK");
+            if(Manusa.PreparedFile(local)!=staged)throw new Exception("Prepared APK");
+            Throws(57,()=>Apk.Read(Manusa.PreparedFile(local)));
+            var landscape=new System.Drawing.Rectangle(0,0,1024,768);
+            if(AppWindow.Display(landscape,96,Manusa.Package)!=" --new-display=480x640/160" ||
+               AppWindow.Display(new System.Drawing.Rectangle(0,0,768,1024),144,Manusa.Package)!=" --new-display=640x856/240" ||
+               !AppWindow.Display(landscape,96,"org.example.demo").Contains(" --flex-display"))
+                throw new Exception("Display orientation");
+            checks+=3;
+            Manusa.CheckPackage("com.v2msoft.esat2019");
+            Throws(70,()=>Manusa.CheckPackage("com.v2msoft.selector_android"));
+            Throws(70,()=>Manusa.CheckPackage("com.v2msoft.esat2019.other"));
+            Throws(71,()=>UpdateProfile.From("https://play.google.com/store/apps/details?id=com.v2msoft.esat2019").Validate());
+            if(!AppTitle.Valid(Manusa.Title) || AppTitle.Valid("..") || AppTitle.Valid("Name."))
+                throw new Exception("Invalid shortcut title");
+            var source=UpdateProfile.From("https://example.org/eSAT.apk");
+            if(!source.Check || source.Automatic || source.Validate().Host!="example.org")
+                throw new Exception("Update defaults");
+            checks+=5;
             if(Bootstrap.StorageId(local)!="RoboLite")throw new Exception("Fresh install");
             Directory.CreateDirectory(Path.Combine(local,"DoorAppLite"));
             if(Bootstrap.StorageId(local)!="DoorAppLite")throw new Exception("Legacy install");

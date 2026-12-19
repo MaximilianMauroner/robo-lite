@@ -2,12 +2,18 @@
 
 ## Einfach starten
 
-- Ist die App schon eingerichtet? Tippe auf **App öffnen**.
+- Für die Türsteuerung tippe auf **Manusa eSAT 2.0**. Für eine andere App wähle **Andere App installieren**.
+- Ist die App schon eingerichtet? Tippe auf die Taste mit dem Namen der App oder auf ihr Symbol auf dem Desktop.
+- Liegt `Manusa-eSAT.apk` im selben Ordner wie der Installer? Dann bietet Robo-Lite dir die Datei direkt an. Entpacke ein ZIP vorher vollständig.
 - Hast du eine Datei? Tippe auf den **Ordner** und wähle die Datei.
 - Hast du einen Link? Kopiere den Link. Tippe auf die **Kette** und dann auf **Link einfügen**.
 - Mit **Vorlesen** hörst du den aktuellen Schritt. Dafür braucht Windows eine deutsche Stimme.
 - Prüfe, von wem die App kommt. Tippe nur bei einer vertrauten Quelle auf **App einrichten**. Lies die Hinweise zu den Lizenzen und bestätige sie nur, wenn du einverstanden bist.
 - Tippe am Ende auf **App öffnen**. Danach findest du auf dem Desktop das Symbol der App.
+
+## Woher kommen neue eSAT-Versionen?
+
+Eine lokale Datei enthält keine Adresse für künftige Updates. Wenn Manusa einen festen HTTPS-Downloadlink bereitstellt, hinterlege ihn unter **Einstellungen** → **Updates …** bei der eingerichteten App. Dann sucht Robo-Lite beim Start nach Updates. Ein Play-Store-Link ist keine Download-Adresse für Robo-Lite.
 
 ## Einstellungen und Updates
 

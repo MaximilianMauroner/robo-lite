@@ -4,6 +4,12 @@ Windows-Launcher für einzelne Android-Apps mit deutscher Einrichtung, Vorlesefu
 
 **[Fehlernummer nachschlagen](FEHLER.md)** · [Einrichtung und Updates](Updates.md) · [Fehler als JSON](errors.json)
 
+## Manusa eSAT 2.0
+
+Wähle **Manusa eSAT 2.0** für die Service-App oder **Andere App installieren** für die freie Auswahl. Eine vom Hersteller bezogene Einzel-APK kannst du als `Manusa-eSAT.apk` neben `RoboLiteSetup.exe` legen. Nach der Installation startet die Desktop-Verknüpfung die App direkt. eSAT bleibt im Hochformat und wird an die Fenstergröße angepasst. Im Querformat bleiben seitliche Ränder.
+
+Robo-Lite prüft bei der eSAT-Auswahl die Paket-ID `com.v2msoft.esat2019`. Das schützt vor Verwechslungen mit Doorwifi. Die ID allein beweist die Echtheit der Datei nicht. Im Repository ist keine Manusa-APK enthalten. Laut [Manusa bei Google Play](https://play.google.com/store/apps/details?id=com.v2msoft.esat2019&hl=de) ist eine professionelle Lizenz für den Türzugriff nötig. Fragen zu APK und Lizenz beantwortet [Manusa](https://www.manusa.com/de/kontakt).
+
 ## Hilfe am Telefon
 
 Frage nach der Nummer und dem letzten Schritt. Für [Fehler 57](FEHLER.md#fehler-57) lautet die Meldung „Die App-Datei funktioniert nicht.“ Eine mögliche Ursache ist, dass der Download eine Webseite statt einer APK geliefert hat. Bitte den Nutzer, eine andere Datei vom Hersteller auszuwählen.

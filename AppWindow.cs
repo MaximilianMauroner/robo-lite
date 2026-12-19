@@ -41,6 +41,28 @@ sealed class AppWindow : Form {
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window,int command);
+    delegate bool WindowCallback(IntPtr handle,IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumThreadWindows(int thread,WindowCallback callback,IntPtr data);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr handle,int index);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr handle,StringBuilder text,int length);
+    internal static IntPtr AppHandle(Process process,string expected){
+        var handle=process.MainWindowHandle;
+        // An isolated Windows test desktop has no visible parent. Check the
+        // mirror's own WS_VISIBLE flag without accepting a hidden SDL helper.
+        if(handle!=IntPtr.Zero || Environment.UserInteractive)return handle;
+        foreach(ProcessThread thread in process.Threads){
+            EnumThreadWindows(thread.Id,(h,data)=>{
+                if((GetWindowLong(h,-16)&0x10000000)==0)return true;
+                var text=new StringBuilder(128);
+                GetWindowText(h,text,text.Capacity);
+                if(text.ToString()!=expected)return true;
+                handle=h;
+                return false;
+            },IntPtr.Zero);
+            if(handle!=IntPtr.Zero)break;
+        }
+        return handle;
+    }
     public static bool FocusExisting(string name){
         foreach(var process in Process.GetProcessesByName("scrcpy")){
             using(process){
@@ -59,7 +81,7 @@ sealed class AppWindow : Form {
     async Task Open(){
         try{
             if(!Regex.IsMatch(package,@"\A[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+\z") ||
-               !Regex.IsMatch(title,@"\A[\p{L}\p{N}][\p{L}\p{N} _()-]{0,59}\z"))
+               !AppTitle.Valid(title))
                 throw Errors.Shortcut.Fail();
             var progress=new Progress<string>(msg=>state.Text=msg);
             await Task.Run(()=>{
@@ -85,21 +107,25 @@ sealed class AppWindow : Form {
     [DllImport("winmm.dll")] static extern uint waveOutGetNumDevs();
     // Flex display follows the native window. Start in the current orientation
     // and use Windows scaling for touch target sizes, independent of rotation.
-    internal static string Display(Rectangle work,float windowsDpi){
+    internal static string Display(Rectangle work,float windowsDpi,string id=null){
         int density=Math.Max(160,(int)Math.Round(windowsDpi*160/96));
         int width=Math.Max(240,(int)(work.Width*.84)/8*8);
         int height=Math.Max(240,(int)(work.Height*.84)/8*8);
-        return " --new-display="+width+"x"+height+"/"+density;
+        // eSAT forces portrait. Flex resize otherwise triggers repeated rotations
+        // when the Windows work area is landscape. Scale the fixed canvas instead.
+        bool portrait=id==Manusa.Package;
+        if(portrait)width=Math.Max(240,Math.Min(width,height*3/4/8*8));
+        return " --new-display="+width+"x"+height+"/"+density+(portrait?"":" --flex-display");
     }
     async Task ShowApp(bool silent,bool software){
         string iconDir=Path.Combine(Bootstrap.Root,"Fenstersymbol");
         Directory.CreateDirectory(iconDir);
         using(var bitmap=Icon.ToBitmap())bitmap.Save(Path.Combine(iconDir,"scrcpy.png"),System.Drawing.Imaging.ImageFormat.Png);
         string display;
-        using(var g=CreateGraphics())display=Display(Screen.FromControl(this).WorkingArea,g.DpiX);
+        using(var g=CreateGraphics())display=Display(Screen.FromControl(this).WorkingArea,g.DpiX,package);
         string args="--serial="+session.Serial+display+
             (silent?" --no-audio":"")+(software?" --hwdec=disabled --render-driver=software":"")+
-            " --flex-display --render-fit=letterbox --max-size=1600 --max-fps=30 --no-vd-system-decorations"+
+            " --render-fit=letterbox --max-size=1600 --max-fps=30 --no-vd-system-decorations"+
             " --display-ime-policy=local --no-clipboard-autosync --keep-active"+
             " --window-title=\""+title+"\" --start-app="+package;
         var start=new ProcessStartInfo(Bootstrap.WindowExe,args){
@@ -115,10 +141,11 @@ sealed class AppWindow : Form {
             while(!window.HasExited){
                 if(!visible){
                     window.Refresh();
-                    if(window.MainWindowHandle!=IntPtr.Zero){
+                    var handle=AppHandle(window,title);
+                    if(handle!=IntPtr.Zero){
                         Hide();visible=true;
-                        ShowWindowAsync(window.MainWindowHandle,3); // SW_MAXIMIZE, retaining the taskbar and Snap
-                        SetForegroundWindow(window.MainWindowHandle);
+                        ShowWindowAsync(handle,3); // SW_MAXIMIZE, retaining the taskbar and Snap
+                        SetForegroundWindow(handle);
                     }else if(cancel.IsCancellationRequested || timer.Elapsed.TotalSeconds>55){
                         window.Kill();
                         window.WaitForExit();

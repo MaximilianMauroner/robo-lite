@@ -178,9 +178,10 @@ sealed class AndroidSession : IDisposable {
         }
         cancel.ThrowIfCancellationRequested();
     }
-    public void Install(string apk){
+    public void Install(string apk,string package){
         Connect(CancellationToken.None);
-        string result=Adb("-s "+serial+" install -r \""+apk+"\"",180000);
+        // Bind installation to the package that was reviewed, including for eSAT.
+        string result=Adb("-s "+serial+" install -r --pkg "+package+" \""+apk+"\"",180000);
         if(!result.Contains("Success"))throw Errors.Android(result).Fail();
     }
     public long Version(string package){
