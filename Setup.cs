@@ -367,11 +367,7 @@ partial class Setup : AdaptiveForm {
         string target=Target();
         string previous="--open "+target+" "+package;
         string args=previous+" \""+name+"\"";
-        string folderRoot=Bootstrap.Folder;
-        Directory.CreateDirectory(folderRoot);
-        string player=Path.Combine(folderRoot,Bootstrap.Id+".exe");
-        if(!String.Equals(typeof(Setup).Assembly.Location,player,StringComparison.OrdinalIgnoreCase))
-            File.Copy(typeof(Setup).Assembly.Location,player,true);
+        string player=Bootstrap.InstallLauncher(false);
         string[] paths={Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.GetFolderPath(Environment.SpecialFolder.Programs)};
         dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         var links=new List<string>();

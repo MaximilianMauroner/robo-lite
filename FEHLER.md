@@ -417,6 +417,13 @@ Schreibe an manusa@manusa.com und frage nach eSAT.
 
 `ManusaContact` · Die Manusa-Kontaktseite konnte im Standardbrowser nicht geöffnet werden.
 
+## Fehler 73
+
+**Das Internet ist zu langsam für das Update.**<br>
+Du kannst eSAT weiter nutzen. Versuche es später mit besserem WLAN.
+
+`SlowInternet` · Robo-Lite bricht den APKPure-Download nach mindestens zwei Sekunden unter durchschnittlich 128 KiB/s ab. Die installierte Version bleibt erhalten.
+
 ## Fehler 99
 
 **Etwas ist schiefgegangen.**<br>

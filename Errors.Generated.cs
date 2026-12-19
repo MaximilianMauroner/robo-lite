@@ -59,5 +59,6 @@ static partial class Errors {
     public static readonly Problem NotEsat=new Problem(70, "Das ist nicht die eSAT-App.", "Wähle die eSAT-Datei von Manusa.");
     public static readonly Problem PlayStore=new Problem(71, "Das ist ein Link zum Play Store.", "Bitte den Hersteller um die App-Datei oder einen direkten Downloadlink.");
     public static readonly Problem ManusaContact=new Problem(72, "Die Kontaktseite öffnet sich nicht.", "Schreibe an manusa@manusa.com und frage nach eSAT.");
+    public static readonly Problem SlowInternet=new Problem(73, "Das Internet ist zu langsam für das Update.", "Du kannst eSAT weiter nutzen. Versuche es später mit besserem WLAN.");
     public static readonly Problem Unknown=new Problem(99, "Etwas ist schiefgegangen.", "Versuche es erneut. Nenne bei Rückfragen diese Nummer und den letzten Schritt.");
 }

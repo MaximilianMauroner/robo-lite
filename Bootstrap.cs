@@ -19,6 +19,21 @@ static class Bootstrap {
     static readonly string Local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     public static readonly string Id=StorageId(Local);
     public static readonly string Folder=Path.Combine(Local,Id);
+    // Existing desktop shortcuts point at this private copy, not at the downloaded installer.
+    public static string InstallLauncher(bool onlyExisting){
+        string player=Path.Combine(Folder,Id+".exe");
+        string source=typeof(Bootstrap).Assembly.Location;
+        if(String.Equals(source,player,StringComparison.OrdinalIgnoreCase) ||
+           (onlyExisting && !File.Exists(player)))return player;
+        Directory.CreateDirectory(Folder);
+        string temp=player+"."+Guid.NewGuid();
+        try{
+            File.Copy(source,temp);
+            if(File.Exists(player))File.Replace(temp,player,null);
+            else File.Move(temp,player);
+        }finally{if(File.Exists(temp))File.Delete(temp);}
+        return player;
+    }
     public static readonly string Root=Path.Combine(Folder,"Android");
     public static readonly string Avds=Path.Combine(Root,"avd");
     public static readonly string Name=Id+"_API34";

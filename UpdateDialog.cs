@@ -21,6 +21,7 @@ sealed class UpdateDialog : AdaptiveForm {
                 if(SelectionChanged!=null)SelectionChanged(this,EventArgs.Empty);
             }
         }
+        public void OfferPure(bool offer){menu.Items[3].Available=offer;}
         public void Append(object item){
             int i=Count;
             items.Add(item);
@@ -42,6 +43,7 @@ sealed class UpdateDialog : AdaptiveForm {
     readonly Color muted=Color.FromArgb(74,96,116);
     CancellationTokenSource pending;
     bool applying;
+    bool Pure {get{return kind.SelectedIndex==3;}}
     public UpdateProfile NewProfile;
     UpdateProfile Current {get{return (UpdateProfile)profiles.SelectedItem;}}
     readonly Label appLabel,sourceLabel;
@@ -53,12 +55,17 @@ sealed class UpdateDialog : AdaptiveForm {
         int h=Lines(version,w,22);Box(version,x,y,w,h);y+=h+12;
         Box(sourceLabel,x,y,w,26);y+=32;
         bool stack=w<460;
-        Box(kind,x,y,stack?w:184,44);
-        if(stack)y+=52;
-        Box(urlBox,stack?x:x+194,y,stack?w:w-194,44);y+=50;
+        Box(kind,x,y,stack || Pure?w:184,44);
+        urlBox.Visible=!Pure;
+        if(!Pure){
+            if(stack)y+=52;
+            Box(urlBox,stack?x:x+194,y,stack?w:w-194,44);
+        }
+        y+=50;
         h=Lines(hint,w,22);Box(hint,x,y,w,h);y+=h+10;
         if(kind.SelectedIndex==1){Box(assetBox,x,y,w,44);y+=52;}
         foreach(var c in new[]{check,automatic}){
+            if(c==automatic && Pure)continue;
             h=Lines(c,w-28,44);Box(c,x,y,w,h);y+=h;
         }
         h=Lines(result,w,26);Box(result,x,y,w,h);y+=h+14;
@@ -81,7 +88,7 @@ sealed class UpdateDialog : AdaptiveForm {
         version.ForeColor=muted;page.Controls.Add(version);
         sourceLabel=LabelFor("Update-Quelle",bold,ForeColor);
         page.Controls.Add(kind);kind.AccessibleName="Art der Quelle";
-        kind.Append("Direkter APK-Link");kind.Append("GitHub Releases");kind.Append("JSON-Datei");
+        kind.Append("Direkter APK-Link");kind.Append("GitHub Releases");kind.Append("JSON-Datei");kind.Append("APKPure für eSAT");
         urlBox=Input(url,"","HTTPS-Adresse");
         hint.ForeColor=muted;hint.Font=new Font("Segoe UI",10);
         page.Controls.Add(hint);
@@ -94,13 +101,19 @@ sealed class UpdateDialog : AdaptiveForm {
         AddButton(manual,"Jetzt nach Updates suchen");
         AddButton(save,"Speichern",true);
         profiles.SelectionChanged+=(s,e)=>SelectApp();
-        kind.SelectionChanged+=(s,e)=>Hints();
+        kind.SelectionChanged+=(s,e)=>{
+            if(Pure){check.Checked=false;automatic.Checked=false;}
+            Hints();
+        };
         check.CheckedChanged+=(s,e)=>{automatic.Enabled=check.Checked;if(!check.Checked)automatic.Checked=false;};
         save.Click+=(s,e)=>{
             try{
                 var p=Read();
                 if(p.Package==null)NewProfile=p;
-                else p.Save();
+                else {
+                    if(p.Pure && p.Check)Bootstrap.InstallLauncher(true);
+                    p.Save();
+                }
                 DialogResult=DialogResult.OK;
             }catch(Exception ex){Error(ex);}
         };
@@ -113,16 +126,27 @@ sealed class UpdateDialog : AdaptiveForm {
     }
     void Hints(){
         assetBox.Visible=kind.SelectedIndex==1;
-        hint.Text=kind.SelectedIndex==1?"https://github.com/Anbieter/Projekt   ·   Nur öffentliche Projekte\nOptionaler APK-Dateifilter, z. B. *release.apk":
+        automatic.Visible=!Pure;
+        check.Text=Pure?"Beim Öffnen im Hintergrund suchen und laden":"Automatisch nach Updates suchen";
+        manual.Text=Pure?"Jetzt bei APKPure suchen":"Jetzt nach Updates suchen";
+        hint.Text=Pure?"APKPure ist ein Drittanbieter. Bei langsamem Internet stoppt der Download. Vor der Installation fragen wir dich.":
+            kind.SelectedIndex==1?"https://github.com/Anbieter/Projekt   ·   Nur öffentliche Projekte\nOptionaler APK-Dateifilter, z. B. *release.apk":
             kind.SelectedIndex==2?"HTTPS-Link zu einer JSON-Datei mit versionCode, url und optional sha256.":
             "Fester HTTPS-Link zur neuesten APK. Bei einer lokalen APK kannst du die Adresse leer lassen, um Updates zu deaktivieren.";
+        if(pending==null && Current.Package!=null){
+            result.ForeColor=muted;
+            result.Text=Pure?"Für eine einmalige Suche tippe auf „Jetzt bei APKPure suchen“.":"Die manuelle Suche verwendet die angezeigte Quelle.";
+        }
         Arrange();
     }
     void SelectApp(){
         var p=Current;
         version.Text=p.Package==null?"Installierte Version wird nach der Einrichtung angezeigt.":"Installierte Version   "+p.Version;
-        kind.SelectedIndex=p.Kind;url.Text=p.Url;asset.Text=p.Asset;
-        check.Checked=p.Check;automatic.Enabled=p.Check;automatic.Checked=p.Automatic && p.Check;
+        kind.OfferPure(p.Package==Manusa.Package);
+        bool suggest=p.Package==Manusa.Package && String.IsNullOrEmpty(p.Url);
+        kind.SelectedIndex=suggest || p.Pure?3:p.Kind;
+        url.Text=p.Pure?"":p.Url;asset.Text=p.Asset;
+        check.Checked=!suggest && p.Check;automatic.Enabled=check.Checked;automatic.Checked=!Pure && p.Automatic && p.Check;
         manual.Enabled=p.Package!=null;manual.Visible=p.Package!=null;
         result.Text=p.Package==null?"Die Einstellungen werden bei der Installation übernommen.":"Die manuelle Suche verwendet die angezeigte Quelle.";
         result.ForeColor=muted;Hints();
@@ -131,6 +155,8 @@ sealed class UpdateDialog : AdaptiveForm {
         var p=Current;
         var copy=new UpdateProfile{Target=p.Target,Package=p.Package,Title=p.Title,Version=p.Version,Code=p.Code,
             Kind=kind.SelectedIndex,Url=url.Text.Trim(),Asset=asset.Text.Trim(),Check=check.Checked,Automatic=automatic.Checked};
+        if(Pure){copy.Kind=0;copy.Url=Manusa.Latest;copy.Automatic=false;}
+        if(copy.Pure && p.Pure)copy.ETag=p.ETag;
         if(copy.Url!="")copy.Validate();
         else if(copy.Kind!=0 || copy.Automatic)throw Errors.UpdateSettings.Fail();
         return copy;
@@ -144,19 +170,20 @@ sealed class UpdateDialog : AdaptiveForm {
             var p=Read();p.Validate();
             pending=new CancellationTokenSource();
             foreach(Control c in new Control[]{profiles,kind,url,asset,check,automatic,manual,save})c.Enabled=false;
-            result.ForeColor=muted;result.Text="Suche nach einer neueren APK …";
+            result.ForeColor=muted;result.Text=p.Pure?"Prüfe APKPure. Eine neue Version wird heruntergeladen …":"Suche nach einer neueren APK …";
             using(var job=new UpdateCheck(p)){
                 await Task.Run(()=>job.Search(pending.Token));
                 if(pending.IsCancellationRequested)return;
                 if(job.Candidate==null){result.Text="Die App ist auf dem neuesten Stand.";return;}
                 if(MessageBox.Show(this,p.Title+" auf Version "+job.Candidate.Version+" aktualisieren?\nSchließe zuerst das App-Fenster. Dabei werden auch die angezeigten Einstellungen gespeichert.",
-                    "Update verfügbar",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes){
+                    "Update verfügbar",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){
                     result.Text="Verfügbar   "+job.Candidate.Version;return;
                 }
+                if(p.Pure && p.Check)Bootstrap.InstallLauncher(true);
                 applying=true;result.Text="Android prüft und installiert das Update …";
                 await Task.Run(()=>{using(var session=new AndroidSession(p.Target)){session.Connect(CancellationToken.None);job.Apply(session);}});
                 Current.Code=p.Code;Current.Version=p.Version;Current.Url=p.Url;Current.Kind=p.Kind;
-                Current.Asset=p.Asset;Current.Check=p.Check;Current.Automatic=p.Automatic;
+                Current.ETag=p.ETag;Current.Asset=p.Asset;Current.Check=p.Check;Current.Automatic=p.Automatic;
                 version.Text="Installierte Version   "+p.Version;result.Text="Update installiert.";
             }
         }catch(Exception ex){Error(ex);}

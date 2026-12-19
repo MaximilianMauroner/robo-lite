@@ -6,6 +6,9 @@ using System.Text.RegularExpressions;
 static class Manusa {
     public const string Package="com.v2msoft.esat2019";
     public const string Title="Manusa eSAT 2.0";
+    public const string Latest="https://d.apkpure.net/b/APK/"+Package+"?version=latest";
+    // Observed on the verified 1.9.7-PROD download. A cache hint only, never a signature.
+    public const string Tag197="\"b40369c950813d4481711165474496df\"";
     public const string Contact="https://www.manusa.com/de/kontakt";
     public const string FileName="Manusa-eSAT.apk";
 

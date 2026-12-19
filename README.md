@@ -10,6 +10,8 @@ Wähle **Manusa eSAT 2.0** für die Service-App oder **Andere App installieren**
 
 Robo-Lite prüft bei der eSAT-Auswahl die Paket-ID `com.v2msoft.esat2019`. Das schützt vor Verwechslungen mit Doorwifi. Die ID allein beweist die Echtheit der Datei nicht. Im Repository ist keine Manusa-APK enthalten. Laut [Manusa bei Google Play](https://play.google.com/store/apps/details?id=com.v2msoft.esat2019&hl=de) ist eine professionelle Lizenz für den Türzugriff nötig. Fragen zu APK und Lizenz beantwortet [Manusa](https://www.manusa.com/de/kontakt).
 
+Unter **Einstellungen → Updates …** kannst du für die installierte eSAT-App [bei APKPure nach Updates suchen](Updates.md). Die Hintergrundsuche ist für lokale Installationen standardmäßig aus. Vor der Installation eines APKPure-Updates fragt Robo-Lite immer nach.
+
 ## Hilfe am Telefon
 
 Frage nach der Nummer und dem letzten Schritt. Für [Fehler 57](FEHLER.md#fehler-57) lautet die Meldung „Die App-Datei funktioniert nicht.“ Eine mögliche Ursache ist, dass der Download eine Webseite statt einer APK geliefert hat. Bitte den Nutzer, eine andere Datei vom Hersteller auszuwählen.

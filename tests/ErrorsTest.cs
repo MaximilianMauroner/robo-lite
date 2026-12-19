@@ -38,6 +38,19 @@ class ErrorsTest {
             Throws(71,()=>UpdateProfile.From("https://play.google.com/store/apps/details?id=com.v2msoft.esat2019").Validate());
             if(!AppTitle.Valid(Manusa.Title) || AppTitle.Valid("..") || AppTitle.Valid("Name."))
                 throw new Exception("Invalid shortcut title");
+            var pure=new UpdateProfile{Package=Manusa.Package,Url=Manusa.Latest,Code=1090700,Automatic=true};
+            if(!pure.Pure || !pure.NeedsConfirmation || pure.Validate().Host!="d.apkpure.net" ||
+                pure.CacheTag!=Manusa.Tag197)throw new Exception("APKPure defaults");
+            pure.Code=1090600;
+            if(pure.CacheTag!=null)throw new Exception("Wrong version cached");
+            pure.ETag="tag";
+            if(pure.CacheTag!="tag")throw new Exception("Stored tag");
+            pure.Package="org.example.demo";
+            if(pure.Pure)throw new Exception("Not eSAT");
+            if(UpdateProfile.Slow(1,1999) || UpdateProfile.Slow(262144,2000) ||
+               !UpdateProfile.Slow(262143,2000) || !UpdateProfile.Slow(1024,5000))
+                throw new Exception("Speed threshold");
+            checks+=5;
             var source=UpdateProfile.From("https://example.org/eSAT.apk");
             if(!source.Check || source.Automatic || source.Validate().Host!="example.org")
                 throw new Exception("Update defaults");

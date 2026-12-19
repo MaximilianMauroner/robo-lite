@@ -102,7 +102,7 @@ sealed class AppWindow : Form {
         return UpdateCheck.Run(target,package,session,cancel.Token,
             ()=>ShowApp(waveOutGetNumDevs()==0,false),
             version=>MessageBox.Show(title+" auf Version "+version+" aktualisieren?",
-                "Update verfügbar",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes);
+                "Update verfügbar",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes);
     }
     [DllImport("winmm.dll")] static extern uint waveOutGetNumDevs();
     // Flex display follows the native window. Start in the current orientation

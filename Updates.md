@@ -13,7 +13,14 @@
 
 ## Woher kommen neue eSAT-Versionen?
 
-Eine lokale Datei enthält keine Adresse für künftige Updates. Wenn Manusa einen festen HTTPS-Downloadlink bereitstellt, hinterlege ihn unter **Einstellungen** → **Updates …** bei der eingerichteten App. Dann sucht Robo-Lite beim Start nach Updates. Ein Play-Store-Link ist keine Download-Adresse für Robo-Lite.
+Richte eSAT zuerst mit einer vertrauenswürdigen APK ein. Öffne dann **Einstellungen → Updates …** und wähle **Manusa eSAT 2.0**. Bei einer lokalen Installation ohne eigene Quelle ist **APKPure für eSAT** vorgeschlagen. APKPure ist ein Drittanbieter. Allein durch das Öffnen des Dialogs wird keine Verbindung aufgebaut.
+
+- **Einmal suchen** – Tippe auf **Jetzt bei APKPure suchen**. Ein Fund wird heruntergeladen. Die Installation musst du bestätigen.
+- **Regelmäßig suchen** – Aktiviere **Beim Öffnen im Hintergrund suchen und laden** und tippe auf **Speichern**. Beim Speichern übernimmt eine vorhandene Desktop-Verknüpfung die neue Robo-Lite-Version. Schließe dafür vorher eSAT. Die App startet unabhängig von der Prüfung. Nach dem Schließen fragt Robo-Lite vor der Installation. Zum Abschalten entferne den Haken und speichere erneut.
+- **Unterwegs** – Bei fehlender Verbindung läuft eSAT in der installierten Version weiter, soweit die App selbst offline funktioniert. Robo-Lite prüft das Tempo am tatsächlichen Download. Nach mindestens zwei Sekunden unter durchschnittlich 128 KiB/s bricht es ab. Die manuelle Suche meldet dann Fehler 73. Auch mit Mobilfunk können Datenkosten entstehen.
+- **Datenverbrauch** – Ein bekannter ETag spart den Download einer unveränderten APK. Bei einer Änderung oder fehlendem ETag kann die komplette Datei übertragen werden. Unfertige oder abgelehnte Updates werden verworfen. Bei der nächsten Suche beginnt der Download erneut.
+
+APKPure kann hinter Manusa zurückliegen oder den Download ändern. Nur eine einzelne APK mit passender Paket-ID und höherem Versionscode kommt infrage. Android prüft beim Update die Signatur. Für eine eigene Quelle wähle **Direkter APK-Link**. Ein Play-Store-Link ist keine Download-Adresse.
 
 ## Einstellungen und Updates
 
