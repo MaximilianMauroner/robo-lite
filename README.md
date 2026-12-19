@@ -1,0 +1,50 @@
+# Tür-App Lite
+
+Windows-Launcher für einzelne Android-Apps mit deutscher Einrichtung, Vorlesefunktion und optionalen APK-Updates. Bei der Einrichtung entstehen Verknüpfungen auf dem Desktop und im Startmenü. Die Android-App läuft in einem eigenen Fenster.
+
+**[Fehlernummer nachschlagen](FEHLER.md)** · [Einrichtung und Updates](Updates.md) · [Fehler als JSON](errors.json)
+
+## Hilfe am Telefon
+
+Frage nach der Nummer und dem letzten Schritt. Für [Fehler 57](FEHLER.md#fehler-57) lautet die Meldung „Die App-Datei funktioniert nicht.“ Eine mögliche Ursache ist, dass der Download eine Webseite statt einer APK geliefert hat. Bitte den Nutzer, eine andere Datei vom Hersteller auszuwählen.
+
+Die Nummern gelten für den Launcher. Die Meldungen der Android-App und der Türsteuerung haben eigene Bedeutungen. Die deutsche Vorlesefunktion der einfachen Einrichtung benötigt eine lokal installierte deutsche Windows-Stimme.
+
+### Nummer aus einem anderen Programm abrufen
+
+Die Nummer ist der Schlüssel im [öffentlichen JSON-Katalog](https://raw.githubusercontent.com/MaximilianMauroner/door-app-lite/main/errors.json). Mit PowerShell kannst du einen einzelnen Eintrag abrufen.
+
+```powershell
+$katalog = Invoke-RestMethod 'https://raw.githubusercontent.com/MaximilianMauroner/door-app-lite/main/errors.json'
+$katalog.'57'
+```
+
+`summary` erklärt das Problem, `action` nennt den nächsten Schritt und `detail` enthält die technische Einordnung. Suche nach `Errors.InvalidApk` im Quellcode, um die zugehörigen Prüfungen zu finden. Der Launcher enthält die Meldungen und braucht zum Anzeigen keinen Internetzugriff.
+
+## Unter Windows bauen
+
+Auf einem Windows-x64-PC mit .NET Framework 4.8 startet dieser Befehl im Projektordner den Build.
+
+```powershell
+.\build.cmd test
+```
+
+Das erzeugt `DoorAppLiteSetup.exe` und führt die lokalen Fehlertests aus. Alternativ kann Mono mit `./build.sh` das Windows-Programm kompilieren. Das Programm benötigt bei der ersten Einrichtung Internet für fehlende Komponenten. Es werden keine APKs, Android-Systemabbilder oder SDK-Binärdateien mitgeliefert.
+
+## Laufzeit und Grenzen
+
+- Die automatische Einrichtung verwendet Android 14 und benötigt Hardwarevirtualisierung sowie die Windows-Hypervisor-Plattform. Die Downloads umfassen je nach Profil etwa 1,2 bis 2 GB. [scrcpy](https://github.com/Genymobile/scrcpy) stellt das Fenster dar.
+- Beachte die [Lizenzbedingungen für das Android SDK](https://developer.android.com/studio/terms). Die automatische SDK-Umgebung ist für die Entwicklung vorgesehen. Für den Einsatz beim Kunden muss eine entsprechend lizenzierte Laufzeit verwendet werden. Unter Einstellungen kann eine lokale Android-Umgebung per ADB angebunden werden.
+- Ob eine App auf einem zweiten Bildschirm läuft und Geräte im lokalen Netzwerk erkennt, hängt von der jeweiligen App und ihrem Netzwerkzugriff ab. Eine konkrete Türsteuerung wurde nicht geprüft.
+- Verwende nur vertrauenswürdige APKs und Links. Keine Zugangsdaten, privaten Downloadlinks oder Kundendaten in öffentliche Issues eintragen.
+
+## Fehlerkatalog pflegen
+
+Bearbeite `errors.json`. Behalte veröffentlichte Nummern und Schlüssel bei und vergib neue Nummern für neue Fehlerursachen. Erzeuge anschließend die C#-Definitionen und die deutsche Übersicht mit Python 3.
+
+```sh
+python tools/catalog.py
+python tools/catalog.py --check
+```
+
+Die Zuordnung von Windows-, Netzwerk- und Android-Fehlern steht in [Errors.cs](Errors.cs). Die Tests benötigen weder eine Internetverbindung noch einen Emulator.

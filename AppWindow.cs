@@ -1,0 +1,146 @@
+using System;
+using System.IO;
+using System.Diagnostics;
+using System.Drawing;
+using System.Text;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+sealed class AppWindow : Form {
+    readonly string target,package,title;
+    AndroidSession session;
+    readonly CancellationTokenSource cancel=new CancellationTokenSource();
+    readonly Label state=new Label();
+    bool finished;
+
+    public AppWindow(string device,string id,string name,AndroidSession installed=null){
+        target=device; package=id; title=name; session=installed;
+        Icon=Icon.ExtractAssociatedIcon(typeof(AppWindow).Assembly.Location);
+        Text=name;
+        AutoScaleDimensions=new SizeF(96,96);
+        AutoScaleMode=AutoScaleMode.Dpi;
+        Font=new Font("Segoe UI",10.5f);
+        StartPosition=FormStartPosition.CenterScreen;
+        FormBorderStyle=FormBorderStyle.FixedSingle;
+        MaximizeBox=false;
+        ClientSize=new Size(398,118);
+        BackColor=Color.White;
+        ForeColor=Color.FromArgb(18,43,64);
+        Controls.Add(new PictureBox{Image=Icon.ToBitmap(),Location=new Point(24,28),Size=new Size(36,36),SizeMode=PictureBoxSizeMode.CenterImage});
+        Controls.Add(new Label{Text=name,AutoEllipsis=true,Font=new Font("Segoe UI",13,FontStyle.Bold),Location=new Point(76,17),Size=new Size(298,30)});
+        state.SetBounds(77,51,305,36);
+        state.Text="App wird geöffnet …";
+        Controls.Add(state);
+        Controls.Add(new ProgressBar{Style=ProgressBarStyle.Marquee,MarqueeAnimationSpeed=28,Location=new Point(24,93),Size=new Size(350,6)});
+        Shown+=async(s,e)=>await Open();
+        FormClosing+=(s,e)=>{if(!finished){e.Cancel=true;state.Text="Wird beendet …";cancel.Cancel();}};
+    }
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window,int command);
+    public static bool FocusExisting(string name){
+        foreach(var process in Process.GetProcessesByName("scrcpy")){
+            using(process){
+                try{
+                    if(process.MainWindowTitle!=name || !String.Equals(process.MainModule.FileName,Bootstrap.WindowExe,StringComparison.OrdinalIgnoreCase))continue;
+                    var handle=process.MainWindowHandle;
+                    if(handle==IntPtr.Zero)continue;
+                    if(IsIconic(handle))ShowWindowAsync(handle,9);
+                    SetForegroundWindow(handle);
+                    return true;
+                }catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+            }
+        }
+        return false;
+    }
+    async Task Open(){
+        try{
+            if(!Regex.IsMatch(package,@"\A[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+\z") ||
+               !Regex.IsMatch(title,@"\A[\p{L}\p{N}][\p{L}\p{N} _()-]{0,59}\z"))
+                throw Errors.Shortcut.Fail();
+            var progress=new Progress<string>(msg=>state.Text=msg);
+            await Task.Run(()=>{
+                if(session==null)session=new AndroidSession(target,cancel.Token);
+                Bootstrap.PrepareWindow(progress,cancel.Token);
+                session.Connect(cancel.Token);
+            });
+            cancel.Token.ThrowIfCancellationRequested();
+            await RunWithUpdates();
+        }catch(Exception ex){
+            if(!cancel.IsCancellationRequested)MessageBox.Show(Errors.Describe(ex).Text,title,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }
+        Hide();
+        if(session!=null)await Task.Run(()=>session.Dispose());
+        cancel.Dispose();finished=true;Close();
+    }
+    Task RunWithUpdates(){
+        return UpdateCheck.Run(target,package,session,cancel.Token,
+            ()=>ShowApp(waveOutGetNumDevs()==0,false),
+            version=>MessageBox.Show(title+" auf Version "+version+" aktualisieren?",
+                "Update verfügbar",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes);
+    }
+    [DllImport("winmm.dll")] static extern uint waveOutGetNumDevs();
+    // Flex display follows the native window. Start in the current orientation
+    // and use Windows scaling for touch target sizes, independent of rotation.
+    internal static string Display(Rectangle work,float windowsDpi){
+        int density=Math.Max(160,(int)Math.Round(windowsDpi*160/96));
+        int width=Math.Max(240,(int)(work.Width*.84)/8*8);
+        int height=Math.Max(240,(int)(work.Height*.84)/8*8);
+        return " --new-display="+width+"x"+height+"/"+density;
+    }
+    async Task ShowApp(bool silent,bool software){
+        string iconDir=Path.Combine(Bootstrap.Root,"Fenstersymbol");
+        Directory.CreateDirectory(iconDir);
+        using(var bitmap=Icon.ToBitmap())bitmap.Save(Path.Combine(iconDir,"scrcpy.png"),System.Drawing.Imaging.ImageFormat.Png);
+        string display;
+        using(var g=CreateGraphics())display=Display(Screen.FromControl(this).WorkingArea,g.DpiX);
+        string args="--serial="+session.Serial+display+
+            (silent?" --no-audio":"")+(software?" --hwdec=disabled --render-driver=software":"")+
+            " --flex-display --render-fit=letterbox --max-size=1600 --max-fps=30 --no-vd-system-decorations"+
+            " --display-ime-policy=local --no-clipboard-autosync --keep-active"+
+            " --window-title=\""+title+"\" --start-app="+package;
+        var start=new ProcessStartInfo(Bootstrap.WindowExe,args){
+            WorkingDirectory=Path.GetDirectoryName(Bootstrap.WindowExe),UseShellExecute=false,CreateNoWindow=true,
+            RedirectStandardError=true,RedirectStandardOutput=true,StandardErrorEncoding=Encoding.UTF8,StandardOutputEncoding=Encoding.UTF8};
+        start.EnvironmentVariables["ADB"]=session.AdbPath;
+        start.EnvironmentVariables["SCRCPY_ICON_DIR"]=iconDir;
+        using(var window=Process.Start(start)){
+            var error=window.StandardError.ReadToEndAsync();
+            var output=window.StandardOutput.ReadToEndAsync();
+            bool visible=false;
+            var timer=Stopwatch.StartNew();
+            while(!window.HasExited){
+                if(!visible){
+                    window.Refresh();
+                    if(window.MainWindowHandle!=IntPtr.Zero){
+                        Hide();visible=true;
+                        ShowWindowAsync(window.MainWindowHandle,3); // SW_MAXIMIZE, retaining the taskbar and Snap
+                        SetForegroundWindow(window.MainWindowHandle);
+                    }else if(cancel.IsCancellationRequested || timer.Elapsed.TotalSeconds>55){
+                        window.Kill();
+                        window.WaitForExit();
+                        break;
+                    }
+                }
+                if(visible){await Task.Run(()=>window.WaitForExit());break;}
+                await Task.Delay(120);
+            }
+            if(cancel.IsCancellationRequested)return;
+            if(!visible || window.ExitCode!=0){
+                string log=(await output)+"\n"+(await error);
+                bool retryAudio=!silent && log.Contains("Could not open audio device");
+                bool retryVideo=!software && (log.Contains("D3D11") || log.Contains("renderer"));
+                if(!visible && (retryAudio || retryVideo)){
+                    await ShowApp(silent || retryAudio,software || retryVideo);
+                    return;
+                }
+                try{File.WriteAllText(Path.Combine(Bootstrap.Root,"Fensterfehler.log"),log);}
+                catch(IOException){}catch(UnauthorizedAccessException){}
+                throw Errors.Window.Fail();
+            }
+        }
+    }
+}

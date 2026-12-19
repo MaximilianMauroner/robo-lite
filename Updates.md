@@ -1,0 +1,46 @@
+# Tür-App Lite – APK-Updates
+
+## Einfach starten
+
+- Ist die App schon eingerichtet? Tippe auf **App öffnen**.
+- Hast du eine Datei? Tippe auf den **Ordner** und wähle die Datei.
+- Hast du einen Link? Kopiere den Link. Tippe auf die **Kette** und dann auf **Link einfügen**.
+- Mit **Vorlesen** hörst du den aktuellen Schritt. Dafür braucht Windows eine deutsche Stimme.
+- Prüfe, von wem die App kommt. Tippe nur bei einer vertrauten Quelle auf **App einrichten**. Lies die Hinweise zu den Lizenzen und bestätige sie nur, wenn du einverstanden bist.
+- Tippe am Ende auf **App öffnen**. Danach findest du auf dem Desktop das Symbol der App.
+
+## Einstellungen und Updates
+
+Tippe auf **Einstellungen**. Dort kannst du auch den Namen der App ändern, bevor du sie einrichtest.
+
+
+1. Starte den neuen Installer. Wenn du bereits eine ältere Verknüpfung hast, schließe die App und richte sie einmal mit demselben Android-Profil, derselben APK oder einer neueren Version und demselben Namen ein. Unter „Android +“ kannst du das Profil auswählen.
+2. Gib unter „APK-Datei oder HTTPS-Link“ einen Link ein oder wähle eine lokale APK. Klicke auf „Updates …“. Wähle bei Bedarf oben „Neue Einrichtung“.
+3. Wähle die Quelle und klicke auf „Speichern“. Bei einer lokalen APK kannst du eine separate Update-Adresse angeben. Ohne Adresse bleibt die App lokal.
+4. Klicke auf „APK installieren“ und danach auf „Verknüpfen und öffnen“. Erst dann speichert die Einrichtung das Profil dauerhaft.
+5. Für spätere Änderungen öffne den Installer, tippe auf „Einstellungen“ und dann auf „Updates …“ und wähle oben die eingerichtete App. „Jetzt nach Updates suchen“ prüft die angezeigte Quelle und fragt vor der Installation nach. Schließe dafür zuerst das App-Fenster.
+
+## Welche Adresse ist geeignet?
+
+- **Direkter APK-Link** – Ein stabiler HTTPS-Link, der immer die aktuelle Einzel-APK liefert. Ein Link mit festem Versionsnamen bleibt oft auf dieser Version. Ohne ETag kann die vollständige APK bei jedem Start heruntergeladen werden.
+- **GitHub Releases** – Die öffentliche Projektadresse wie `https://github.com/appium/android-apidemos`. Verwendet das aktuelle reguläre Release. Bei mehreren APKs muss der Dateifilter genau eine auswählen, etwa `*release.apk`. Das Sternchen steht für eine beliebige Zeichenfolge.
+- **JSON-Datei** – Eine HTTPS-Adresse, die ein Objekt wie dieses liefert. Für Adressen ohne Endung .json die Quelle manuell auswählen.
+
+```json
+{
+  "versionCode": 44,
+  "url": "https://example.org/downloads/app-44.apk"
+}
+```
+
+Der ganzzahlige versionCode muss der internen Android-Version der APK entsprechen. Optional kann ein Feld sha256 mit den 64 hexadezimalen Zeichen der SHA-256-Prüfsumme hinzugefügt werden. Veröffentliche erst die APK und danach die aktualisierte JSON-Datei.
+
+## Ablauf und Grenzen
+
+Die Suche läuft während der App-Nutzung. Ohne Internet bleibt die installierte App verfügbar. Noch laufende Downloads werden beim Schließen abgebrochen und beim nächsten Start neu versucht. Bei Verbindungsfehlern kannst du die manuelle Suche zur Diagnose verwenden.
+
+Standardmäßig fragt der Launcher nach dem Schließen vor der Installation. Die automatische Installation muss ausdrücklich aktiviert werden. Android prüft die Signatur beim Ersetzen der App. Die App wird dabei nicht deinstalliert. Die Versionsanzeige stammt von der letzten durch diesen Launcher bestätigten Installation. Änderungen außerhalb des Launchers können die Anzeige veralten lassen.
+
+Verwende nur vertrauenswürdige Quellen. Die URL wird im Benutzerprofil unter %LOCALAPPDATA%\DoorAppLite\Updates gespeichert. Verwende keine Links mit geheimen Zugangsdaten. Play-Store-Seiten, beliebige HTML-Seiten, aufgeteilte Pakete und private GitHub-Projekte werden nicht unterstützt.
+
+Die Updates betreffen die Android-App. Die Lizenzbedingungen der gewählten Android-Laufzeit gelten weiterhin, insbesondere beim gewerblichen Einsatz.

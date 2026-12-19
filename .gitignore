@@ -1,0 +1,20 @@
+# Local builds, APKs and diagnostic captures
+*.exe
+*.dll
+*.pdb
+*.apk
+*.zip
+*.log
+*.png
+*.mp4
+*.wav
+*.user
+.vs/
+bin/
+obj/
+__pycache__/
+.env
+.testdir
+/VM-Test/
+/Schnellstart-Test.txt
+/Check.cs

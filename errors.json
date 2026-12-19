@@ -1,0 +1,344 @@
+{
+  "10": {
+    "key": "Link",
+    "summary": "Der Link stimmt nicht.",
+    "action": "Kopiere den ganzen Link mit https:// am Anfang.",
+    "detail": "Ungültige HTTPS-Adresse oder eingebettete Anmeldedaten."
+  },
+  "11": {
+    "key": "Clipboard",
+    "summary": "Es ist kein Link kopiert.",
+    "action": "Kopiere den Link. Tippe dann auf „Link einfügen“.",
+    "detail": "Zwischenablage leer oder nicht lesbar."
+  },
+  "12": {
+    "key": "Source",
+    "summary": "Die App-Datei fehlt.",
+    "action": "Wähle die Datei vom Hersteller oder gib den Link ein.",
+    "detail": "Lokale Quelle fehlt oder hat nicht die Endung .apk."
+  },
+  "13": {
+    "key": "Name",
+    "summary": "Dieser Name ist nicht erlaubt.",
+    "action": "Wähle einen kurzen Namen mit Buchstaben und Zahlen.",
+    "detail": "Windows-Gerätename, unzulässige Zeichen oder mehr als 60 Zeichen."
+  },
+  "14": {
+    "key": "NameTaken",
+    "summary": "Den Namen gibt es schon.",
+    "action": "Gib der App in den Einstellungen einen anderen Namen.",
+    "detail": "Vorhandene Verknüpfung verweist auf ein anderes Ziel."
+  },
+  "15": {
+    "key": "Shortcut",
+    "summary": "Das Symbol fehlt auf dem Desktop.",
+    "action": "Öffne die Einrichtung noch einmal. Prüfe den App-Namen.",
+    "detail": "Verknüpfung ungültig oder Desktop bzw. Startmenü nicht beschreibbar."
+  },
+  "16": {
+    "key": "Voice",
+    "summary": "Windows kann nicht vorlesen.",
+    "action": "Prüfe den Ton und die deutsche Stimme in Windows.",
+    "detail": "Lokale deutsche SAPI-Stimme oder Audioausgabe nicht verfügbar."
+  },
+  "17": {
+    "key": "Browser",
+    "summary": "Der Browser öffnet sich nicht.",
+    "action": "Öffne developer.android.com/studio/terms im Browser.",
+    "detail": "Windows konnte den Link zu den SDK-Bedingungen nicht öffnen."
+  },
+  "20": {
+    "key": "Connection",
+    "summary": "Keine Verbindung zum Anbieter.",
+    "action": "Prüfe das Internet. Versuche es noch einmal.",
+    "detail": "DNS-Auflösung oder Verbindungsaufbau fehlgeschlagen."
+  },
+  "21": {
+    "key": "Timeout",
+    "summary": "Der Anbieter antwortet zu langsam.",
+    "action": "Versuche es in ein paar Minuten noch einmal.",
+    "detail": "Zeitüberschreitung beim Abrufen der Daten."
+  },
+  "22": {
+    "key": "MissingDownload",
+    "summary": "Der Link führt ins Leere.",
+    "action": "Bitte den Anbieter um einen neuen Link.",
+    "detail": "HTTP 404 oder 410."
+  },
+  "23": {
+    "key": "Restricted",
+    "summary": "Der Download ist gesperrt.",
+    "action": "Bitte den Anbieter um einen öffentlichen Link.",
+    "detail": "HTTP 401 oder 403, etwa privates Projekt oder Zugriffslimit."
+  },
+  "24": {
+    "key": "RateLimit",
+    "summary": "Zu viele Anfragen.",
+    "action": "Warte eine Weile. Versuche es dann noch einmal.",
+    "detail": "HTTP 429."
+  },
+  "25": {
+    "key": "UnsafeConnection",
+    "summary": "Die Verbindung ist nicht sicher.",
+    "action": "Prüfe Datum und Uhrzeit. Frage den Anbieter, wenn es wieder passiert.",
+    "detail": "TLS-Verbindung oder Zertifikatsprüfung fehlgeschlagen."
+  },
+  "26": {
+    "key": "Download",
+    "summary": "Der Download ist fehlgeschlagen.",
+    "action": "Prüfe den Link und versuche es noch einmal.",
+    "detail": "Sonstiger Netzwerkfehler oder unerwartete Serverantwort."
+  },
+  "27": {
+    "key": "Redirect",
+    "summary": "Der Link leitet zu oft weiter.",
+    "action": "Bitte den Anbieter um einen direkten Link.",
+    "detail": "Grenze für HTTP-Weiterleitungen erreicht."
+  },
+  "28": {
+    "key": "DownloadSize",
+    "summary": "Die Datei ist zu groß.",
+    "action": "Bitte den Anbieter um eine kleinere Datei.",
+    "detail": "APK über 1 GiB oder Metadaten über 2 MiB."
+  },
+  "29": {
+    "key": "Incomplete",
+    "summary": "Der Download ist unvollständig.",
+    "action": "Prüfe das Internet und lade die Datei noch einmal.",
+    "detail": "Dateilänge weicht von der erwarteten Größe ab."
+  },
+  "30": {
+    "key": "DiskSpace",
+    "summary": "Zu wenig Platz auf dem PC.",
+    "action": "Schaffe Platz auf dem PC. Versuche es dann erneut.",
+    "detail": "Speicherprüfung oder Windows-Fehler 39 bzw. 112."
+  },
+  "31": {
+    "key": "Permission",
+    "summary": "Windows verweigert den Zugriff.",
+    "action": "Bitte die Person, die den PC betreut, um Hilfe.",
+    "detail": "Zugriff auf Datei, Ordner oder Programm verweigert."
+  },
+  "32": {
+    "key": "FileBusy",
+    "summary": "Die Datei wird gerade benutzt.",
+    "action": "Schließe die App und versuche es noch einmal.",
+    "detail": "Windows meldet eine gesperrte Datei."
+  },
+  "33": {
+    "key": "MissingFile",
+    "summary": "Eine Datei fehlt.",
+    "action": "Öffne die Einrichtung und wähle die App erneut aus.",
+    "detail": "Datei, Pfad oder benötigtes Programm nicht gefunden."
+  },
+  "34": {
+    "key": "FileAccess",
+    "summary": "Windows kann die Datei nicht lesen oder speichern.",
+    "action": "Prüfe den Speicherplatz und versuche es noch einmal.",
+    "detail": "Sonstiger Ein- oder Ausgabefehler."
+  },
+  "35": {
+    "key": "Unpack",
+    "summary": "Die Einrichtung konnte die Dateien nicht entpacken.",
+    "action": "Prüfe den freien Platz und starte die Einrichtung erneut.",
+    "detail": "Archiv beschädigt, unerwarteter Paketinhalt oder Entpacken fehlgeschlagen."
+  },
+  "36": {
+    "key": "Integrity",
+    "summary": "Die Datei hat die Prüfung nicht bestanden.",
+    "action": "Verwende sie nicht. Bitte den Anbieter um eine neue Datei.",
+    "detail": "SHA-256 stimmt nicht mit dem erwarteten Wert überein."
+  },
+  "37": {
+    "key": "Virtualization",
+    "summary": "Eine Windows-Funktion fehlt.",
+    "action": "Bitte die PC-Betreuung, die Virtualisierung einzuschalten.",
+    "detail": "Virtualisierung im UEFI oder Windows-Hypervisor-Plattform fehlt. DISM prüfen."
+  },
+  "38": {
+    "key": "Elevation",
+    "summary": "Windows hat die Änderung nicht erlaubt.",
+    "action": "Bitte die PC-Betreuung, die Einrichtung zu übernehmen.",
+    "detail": "Administratorbestätigung abgelehnt oder abgebrochen."
+  },
+  "40": {
+    "key": "Tools",
+    "summary": "Teile von Android fehlen.",
+    "action": "Starte die Einrichtung noch einmal.",
+    "detail": "Android SDK oder Plattform-Tools fehlen."
+  },
+  "41": {
+    "key": "Profile",
+    "summary": "Das gewählte Android fehlt.",
+    "action": "Wähle in den Einstellungen ein anderes Android aus.",
+    "detail": "Android-Profil ungültig oder nicht verfügbar."
+  },
+  "42": {
+    "key": "ProfileBusy",
+    "summary": "Android ist noch beschäftigt.",
+    "action": "Schließe das andere App-Fenster und warte kurz.",
+    "detail": "Exklusive Profilsperre bereits belegt."
+  },
+  "43": {
+    "key": "AndroidTimeout",
+    "summary": "Android antwortet nicht.",
+    "action": "Schließe die App. Warte kurz und öffne sie erneut.",
+    "detail": "ADB-Kommando hat das Zeitlimit überschritten."
+  },
+  "44": {
+    "key": "AndroidCommand",
+    "summary": "Android konnte den Auftrag nicht ausführen.",
+    "action": "Starte die App neu. Nenne bei Rückfragen diese Nummer.",
+    "detail": "ADB-Kommando fehlgeschlagen, kein genauerer Status erkannt."
+  },
+  "45": {
+    "key": "Port",
+    "summary": "Die Anschlussnummer stimmt nicht.",
+    "action": "Bitte die PC-Betreuung, die Nummer zu prüfen.",
+    "detail": "Lokaler ADB-Port muss zwischen 1 und 65535 liegen."
+  },
+  "46": {
+    "key": "LocalAndroid",
+    "summary": "Das andere Android ist nicht erreichbar.",
+    "action": "Starte es und prüfe die Anschlussnummer.",
+    "detail": "Verbindung mit lokalem ADB-Endpunkt fehlgeschlagen."
+  },
+  "47": {
+    "key": "Boot",
+    "summary": "Android startet nicht.",
+    "action": "Starte den PC neu. Öffne dann die App.",
+    "detail": "Emulator unerwartet beendet. Virtualisierung und Profil prüfen."
+  },
+  "48": {
+    "key": "BootTimeout",
+    "summary": "Android braucht zu lange zum Starten.",
+    "action": "Starte den PC neu und versuche es noch einmal.",
+    "detail": "Android hat den Start vor Ablauf des Zeitlimits nicht bestätigt."
+  },
+  "49": {
+    "key": "Window",
+    "summary": "Das App-Fenster öffnet sich nicht.",
+    "action": "Starte die App erneut. Frage bei Bedarf den Hersteller.",
+    "detail": "scrcpy-Start oder Anzeige fehlgeschlagen. Zweitbildschirm, Grafik und Audio prüfen."
+  },
+  "50": {
+    "key": "Install",
+    "summary": "Android konnte die App nicht installieren.",
+    "action": "Bitte den Hersteller um eine passende App-Datei.",
+    "detail": "Installation fehlgeschlagen, kein genauerer Paketstatus erkannt."
+  },
+  "51": {
+    "key": "Signature",
+    "summary": "Die neue Datei passt nicht zur installierten App.",
+    "action": "Lösche die App nicht. Frage den Hersteller nach dem richtigen Update.",
+    "detail": "Android lehnt die Signatur beim Ersetzen der App ab."
+  },
+  "52": {
+    "key": "AndroidSpace",
+    "summary": "In Android ist zu wenig Platz.",
+    "action": "Bitte die PC-Betreuung, den Speicher von Android zu prüfen.",
+    "detail": "INSTALL_FAILED_INSUFFICIENT_STORAGE im Android-Profil."
+  },
+  "53": {
+    "key": "OlderVersion",
+    "summary": "Die Datei ist älter als die App.",
+    "action": "Behalte die installierte App oder hole die neueste Datei.",
+    "detail": "Android verweigert ein Downgrade."
+  },
+  "54": {
+    "key": "Incompatible",
+    "summary": "Diese App passt nicht zu diesem Android.",
+    "action": "Bitte den Hersteller um eine passende Version.",
+    "detail": "CPU-Architektur oder Android-Version nicht unterstützt."
+  },
+  "55": {
+    "key": "NotInstalled",
+    "summary": "Android findet die App nicht.",
+    "action": "Richte die App noch einmal ein.",
+    "detail": "Installierter Versionscode im gewählten Profil nicht ermittelbar."
+  },
+  "56": {
+    "key": "Split",
+    "summary": "Die App besteht aus mehreren Teilen.",
+    "action": "Bitte den Hersteller um eine einzelne App-Datei.",
+    "detail": "Split-APK statt eigenständig installierbarer APK."
+  },
+  "57": {
+    "key": "InvalidApk",
+    "summary": "Die App-Datei funktioniert nicht.",
+    "action": "Wähle eine andere Datei vom Hersteller.",
+    "detail": "APK-Archiv oder AndroidManifest.xml fehlt, ist beschädigt oder nicht lesbar. Auch eine Webseite statt APK kann die Ursache sein."
+  },
+  "58": {
+    "key": "PackageId",
+    "summary": "Die App lässt sich nicht erkennen.",
+    "action": "Bitte den Hersteller um die richtige App-Datei.",
+    "detail": "Paketname fehlt oder ist ungültig."
+  },
+  "59": {
+    "key": "VersionCode",
+    "summary": "Die Versionsnummer ist nicht lesbar.",
+    "action": "Bitte den Hersteller um eine neue App-Datei.",
+    "detail": "Ungültiger versionCode im Manifest."
+  },
+  "60": {
+    "key": "UpdateSettings",
+    "summary": "Die Update-Einstellungen sind unvollständig.",
+    "action": "Prüfe den Link unter „Updates“.",
+    "detail": "Fehlende oder ungültige Quelle, falsches Update-Profil."
+  },
+  "61": {
+    "key": "Repository",
+    "summary": "Die Projektadresse stimmt nicht.",
+    "action": "Kopiere den Link zur Startseite des GitHub-Projekts.",
+    "detail": "Erwartet https://github.com/Anbieter/Projekt."
+  },
+  "62": {
+    "key": "Ambiguous",
+    "summary": "Es gibt mehrere App-Dateien.",
+    "action": "Gib unter „Updates“ den passenden Dateinamen ein.",
+    "detail": "Mehr als ein GitHub-Asset entspricht dem APK-Filter."
+  },
+  "63": {
+    "key": "NoAsset",
+    "summary": "Die passende Datei fehlt.",
+    "action": "Prüfe den Dateinamen unter „Updates“.",
+    "detail": "Keine passende APK im aktuellen GitHub-Release."
+  },
+  "64": {
+    "key": "Metadata",
+    "summary": "Die Update-Liste ist nicht lesbar.",
+    "action": "Prüfe den Update-Link oder frage den Anbieter.",
+    "detail": "Fehlerhafte JSON-Daten oder fehlende Angaben im Update-Manifest."
+  },
+  "65": {
+    "key": "VersionMismatch",
+    "summary": "Die Datei hat eine andere Version als angekündigt.",
+    "action": "Bitte den Anbieter, das Update zu prüfen.",
+    "detail": "versionCode der APK stimmt nicht mit dem JSON-Manifest überein."
+  },
+  "66": {
+    "key": "WrongApp",
+    "summary": "Das Update gehört zu einer anderen App.",
+    "action": "Prüfe den Link unter „Updates“.",
+    "detail": "Paketname der APK weicht vom gespeicherten Paket ab."
+  },
+  "67": {
+    "key": "NotNewer",
+    "summary": "Es gibt keine neuere Version.",
+    "action": "Benutze die installierte App weiter.",
+    "detail": "Update-Kandidat fehlt oder ist nicht neuer als die installierte Version."
+  },
+  "68": {
+    "key": "UpdateFailed",
+    "summary": "Das Update konnte nicht bestätigt werden.",
+    "action": "Prüfe die Version unter „Updates“.",
+    "detail": "Android hat die erwartete Version nach der Installation nicht bestätigt."
+  },
+  "99": {
+    "key": "Unknown",
+    "summary": "Etwas ist schiefgegangen.",
+    "action": "Versuche es erneut. Nenne bei Rückfragen diese Nummer und den letzten Schritt.",
+    "detail": "Unerwarteter Fehler ohne spezifische Zuordnung."
+  }
+}
