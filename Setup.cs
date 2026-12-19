@@ -10,6 +10,9 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Threading;
 
+[assembly: System.Reflection.AssemblyProduct(Bootstrap.Product)]
+[assembly: System.Reflection.AssemblyTitle(Bootstrap.Product)]
+
 partial class Setup : AdaptiveForm {
     readonly Color teal = Color.FromArgb(0,104,97);
     readonly TextBox source = new TextBox(), title = new TextBox();
@@ -95,7 +98,7 @@ partial class Setup : AdaptiveForm {
         return y+124;
     }
     Setup() {
-        Text="Tür-App Lite";BackColor=Color.White;ForeColor=navy;
+        Text=Bootstrap.Product;BackColor=Color.White;ForeColor=navy;
         Font=new Font("Segoe UI",11);
         Icon=Icon.ExtractAssociatedIcon(typeof(Setup).Assembly.Location);
         logo.Image=Icon.ToBitmap();page.Controls.Add(logo);
@@ -104,7 +107,7 @@ partial class Setup : AdaptiveForm {
         sourceBox=Input(source,"","APK-Datei oder HTTPS-Link");
         AddButton(browse,"Datei wählen");
         titleLabel=LabelFor("App-Name",bold,navy);
-        titleBox=Input(title,"Türsteuerung","Name für Fenster und Verknüpfung");
+        titleBox=Input(title,Bootstrap.Product,"Name für Fenster und Verknüpfung");
         AddButton(options,"Android  +");
         options.Click+=(s,e)=>ToggleAndroid();
         AddButton(updates,"Updates …");
@@ -285,7 +288,7 @@ partial class Setup : AdaptiveForm {
             if(Uri.TryCreate(file,UriKind.Absolute,out url) && url.Scheme=="https"){
                 settings=draft??UpdateProfile.From(file);
                 Cleanup();
-                temp=file=Path.Combine(Path.GetTempPath(),"Door-"+Guid.NewGuid()+".apk");
+                temp=file=Path.Combine(Path.GetTempPath(),"RoboLite-"+Guid.NewGuid()+".apk");
                 status.Text="Die App wird heruntergeladen …";
                 DownloadMode(true);
                 try{await Task.Run(()=>settings.Download(file,cancellation.Token,true));}
@@ -342,8 +345,11 @@ partial class Setup : AdaptiveForm {
                 try{installed.Install(file);}
                 catch{installed.Dispose();installed=null;throw;}
             });
+            var existing=UpdateProfile.Load(target,id);
+            if(!title.Modified && existing!=null && !String.IsNullOrWhiteSpace(existing.Title))
+                title.Text=existing.Title;
             if(draft==null && String.IsNullOrEmpty(settings.Url)){
-                settings=UpdateProfile.Load(target,id)??settings;
+                settings=existing??settings;
                 settings.ETag=null;
             }
             settings.Target=target;settings.Package=id;settings.Code=info.Code;settings.Version=info.Version;
@@ -360,9 +366,9 @@ partial class Setup : AdaptiveForm {
         string target=Target();
         string previous="--open "+target+" "+package;
         string args=previous+" \""+name+"\"";
-        string folderRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DoorAppLite");
+        string folderRoot=Bootstrap.Folder;
         Directory.CreateDirectory(folderRoot);
-        string player=Path.Combine(folderRoot,"DoorAppLite.exe");
+        string player=Path.Combine(folderRoot,Bootstrap.Id+".exe");
         if(!String.Equals(typeof(Setup).Assembly.Location,player,StringComparison.OrdinalIgnoreCase))
             File.Copy(typeof(Setup).Assembly.Location,player,true);
         string[] paths={Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.GetFolderPath(Environment.SpecialFolder.Programs)};
@@ -407,11 +413,11 @@ partial class Setup : AdaptiveForm {
         ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException+=(sender,e)=>MessageBox.Show(Errors.Describe(e.Exception).Text,
-            "Tür-App Lite",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            Bootstrap.Product,MessageBoxButtons.OK,MessageBoxIcon.Warning);
         SetProcessDPIAware();
         Application.EnableVisualStyles();
         if((args.Length==3 || args.Length==4) && args[0]=="--open"){
-            string name=args.Length==4?args[3]:"Türsteuerung";
+            string name=args.Length==4?args[3]:Bootstrap.Product;
             if(!AppWindow.FocusExisting(name))Application.Run(new AppWindow(args[1],args[2],name));
             return;
         }

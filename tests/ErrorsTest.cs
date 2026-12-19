@@ -18,6 +18,16 @@ class ErrorsTest {
         throw new Exception("Missing error "+code);
     }
     static void Main(){
+        var local=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(local);
+        try{
+            if(Bootstrap.StorageId(local)!="RoboLite")throw new Exception("Fresh install");
+            Directory.CreateDirectory(Path.Combine(local,"DoorAppLite"));
+            if(Bootstrap.StorageId(local)!="DoorAppLite")throw new Exception("Legacy install");
+            Directory.CreateDirectory(Path.Combine(local,"RoboLite"));
+            if(Bootstrap.StorageId(local)!="RoboLite")throw new Exception("Existing Robo-Lite install");
+            checks+=3;
+        }finally{Directory.Delete(local,true);}
         var ids=new HashSet<int>();
         foreach(var field in typeof(Errors).GetFields(BindingFlags.Static|BindingFlags.Public)){
             var problem=(Problem)field.GetValue(null);

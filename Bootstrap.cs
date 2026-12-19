@@ -9,10 +9,20 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 static class Bootstrap {
-    public const string Name="DoorAppLite_API34";
-    public static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DoorAppLite","Android");
+    public const string Product="Robo-Lite";
+    // Existing shortcuts and saved AVDs contain absolute paths and profile IDs.
+    // Keep that installation together instead of moving a live Android image.
+    internal static string StorageId(string local){
+        return Directory.Exists(Path.Combine(local,"DoorAppLite")) &&
+            !Directory.Exists(Path.Combine(local,"RoboLite")) ? "DoorAppLite" : "RoboLite";
+    }
+    static readonly string Local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    public static readonly string Id=StorageId(Local);
+    public static readonly string Folder=Path.Combine(Local,Id);
+    public static readonly string Root=Path.Combine(Folder,"Android");
     public static readonly string Avds=Path.Combine(Root,"avd");
-    public const string Google="DoorAppLite_Google34";
+    public static readonly string Name=Id+"_API34";
+    public static readonly string Google=Id+"_Google34";
     public static bool Managed(string name){return name==Name || name==Google;}
     static string Image(string name){return @"system-images\android-34\"+(name==Google?"google_apis":"default");}
     public static bool Ready(string name){return File.Exists(Path.Combine(Avds,name+".ini"))
@@ -38,7 +48,7 @@ static class Bootstrap {
     }
     static void Get(string url,string file,long expected,string label,IProgress<string> progress,CancellationToken cancel){
         var request=(HttpWebRequest)WebRequest.Create(url.StartsWith("https://",StringComparison.Ordinal) ? url : "https://dl.google.com/android/repository/"+url);
-        request.UserAgent="DoorAppLite/2.0";
+        request.UserAgent="Robo-Lite/3.0";
         request.Timeout=45000;
         using(cancel.Register(request.Abort))
         using(var response=request.GetResponse())
@@ -120,7 +130,7 @@ static class Bootstrap {
         Directory.CreateDirectory(dir);
         var utf8=new UTF8Encoding(false);
         File.WriteAllText(Path.Combine(dir,"config.ini"),"AvdId="+name+@"
-avd.ini.displayname=Tür-App Lite
+avd.ini.displayname=Robo-Lite
 abi.type=x86_64
 hw.cpu.arch=x86_64
 hw.cpu.ncore=2

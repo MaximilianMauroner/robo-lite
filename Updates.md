@@ -1,4 +1,4 @@
-# Tür-App Lite – APK-Updates
+# Robo-Lite – APK-Updates
 
 ## Einfach starten
 
@@ -41,6 +41,6 @@ Die Suche läuft während der App-Nutzung. Ohne Internet bleibt die installierte
 
 Standardmäßig fragt der Launcher nach dem Schließen vor der Installation. Die automatische Installation muss ausdrücklich aktiviert werden. Android prüft die Signatur beim Ersetzen der App. Die App wird dabei nicht deinstalliert. Die Versionsanzeige stammt von der letzten durch diesen Launcher bestätigten Installation. Änderungen außerhalb des Launchers können die Anzeige veralten lassen.
 
-Verwende nur vertrauenswürdige Quellen. Die URL wird im Benutzerprofil unter %LOCALAPPDATA%\DoorAppLite\Updates gespeichert. Verwende keine Links mit geheimen Zugangsdaten. Play-Store-Seiten, beliebige HTML-Seiten, aufgeteilte Pakete und private GitHub-Projekte werden nicht unterstützt.
+Verwende nur vertrauenswürdige Quellen. Die URL wird unter `%LOCALAPPDATA%\RoboLite\Updates` gespeichert. Ältere Installationen verwenden weiterhin `%LOCALAPPDATA%\DoorAppLite\Updates`. Verwende keine Links mit geheimen Zugangsdaten. Play-Store-Seiten, beliebige HTML-Seiten, aufgeteilte Pakete und private GitHub-Projekte werden nicht unterstützt.
 
 Die Updates betreffen die Android-App. Die Lizenzbedingungen der gewählten Android-Laufzeit gelten weiterhin, insbesondere beim gewerblichen Einsatz.

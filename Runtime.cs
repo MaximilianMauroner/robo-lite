@@ -148,8 +148,8 @@ sealed class AndroidSession : IDisposable {
     DateTime previousSnapshot;
     string Snapshot {get{return Path.Combine(Bootstrap.Avds,target+".avd","snapshots","default_boot","snapshot.pb");}}
     string DirtyRam {get{return Path.Combine(Path.GetDirectoryName(Snapshot),"ram.img.dirty");}}
-    string ReadyMarker {get{return Path.Combine(Bootstrap.Avds,target+".avd","DoorAppLite.ready");}}
-    string Closing {get{return Path.Combine(Bootstrap.Avds,target+".avd","DoorAppLite.closing");}}
+    string ReadyMarker {get{return Path.Combine(Bootstrap.Avds,target+".avd",Bootstrap.Id+".ready");}}
+    string Closing {get{return Path.Combine(Bootstrap.Avds,target+".avd",Bootstrap.Id+".closing");}}
     void Boot(CancellationToken cancel,bool quick){
         cancel.ThrowIfCancellationRequested();
         if(serial==null){

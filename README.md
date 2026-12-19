@@ -1,4 +1,4 @@
-# Tür-App Lite
+# Robo-Lite
 
 Windows-Launcher für einzelne Android-Apps mit deutscher Einrichtung, Vorlesefunktion und optionalen APK-Updates. Bei der Einrichtung entstehen Verknüpfungen auf dem Desktop und im Startmenü. Die Android-App läuft in einem eigenen Fenster.
 
@@ -12,10 +12,10 @@ Die Nummern gelten für den Launcher. Die Meldungen der Android-App und der Tür
 
 ### Nummer aus einem anderen Programm abrufen
 
-Die Nummer ist der Schlüssel im [öffentlichen JSON-Katalog](https://raw.githubusercontent.com/MaximilianMauroner/door-app-lite/main/errors.json). Mit PowerShell kannst du einen einzelnen Eintrag abrufen.
+Die Nummer ist der Schlüssel im [öffentlichen JSON-Katalog](https://raw.githubusercontent.com/MaximilianMauroner/robo-lite/main/errors.json). Mit PowerShell kannst du einen einzelnen Eintrag abrufen.
 
 ```powershell
-$katalog = Invoke-RestMethod 'https://raw.githubusercontent.com/MaximilianMauroner/door-app-lite/main/errors.json'
+$katalog = Invoke-RestMethod 'https://raw.githubusercontent.com/MaximilianMauroner/robo-lite/main/errors.json'
 $katalog.'57'
 ```
 
@@ -29,7 +29,7 @@ Auf einem Windows-x64-PC mit .NET Framework 4.8 startet dieser Befehl im Projekt
 .\build.cmd test
 ```
 
-Das erzeugt `DoorAppLiteSetup.exe` und führt die lokalen Fehlertests aus. Alternativ kann Mono mit `./build.sh` das Windows-Programm kompilieren. Das Programm benötigt bei der ersten Einrichtung Internet für fehlende Komponenten. Es werden keine APKs, Android-Systemabbilder oder SDK-Binärdateien mitgeliefert.
+Das erzeugt `RoboLiteSetup.exe` und führt die lokalen Fehlertests aus. Alternativ kann Mono mit `./build.sh` das Windows-Programm kompilieren. Das Programm benötigt bei der ersten Einrichtung Internet für fehlende Komponenten. Es werden keine APKs, Android-Systemabbilder oder SDK-Binärdateien mitgeliefert.
 
 ## Laufzeit und Grenzen
 

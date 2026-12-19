@@ -25,7 +25,7 @@ public sealed class UpdateProfile {
         }
         return profile;
     }
-    static string Folder {get{return Path.Combine(Path.GetDirectoryName(Bootstrap.Root),"Updates");}}
+    static string Folder {get{return Path.Combine(Bootstrap.Folder,"Updates");}}
     static string PathFor(string target,string package){
         using(var sha=SHA256.Create())
             return Path.Combine(Folder,BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(target+"\n"+package)))+".json");
@@ -85,7 +85,7 @@ public sealed class UpdateProfile {
             cancel.ThrowIfCancellationRequested();
             var req=(HttpWebRequest)WebRequest.Create(url);
             req.AllowAutoRedirect=false;
-            req.UserAgent="DoorAppLite/3.0";
+            req.UserAgent="Robo-Lite/3.0";
             req.Timeout=15000;req.ReadWriteTimeout=20000;
             req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
             if(!String.IsNullOrEmpty(etag))req.Headers[HttpRequestHeader.IfNoneMatch]=etag;
@@ -187,7 +187,7 @@ public sealed class UpdateProfile {
 // A candidate lives only for the current check. Do not retain APKs or partially downloaded files.
 sealed class UpdateCheck : IDisposable {
     public readonly UpdateProfile Profile;
-    public readonly string FileName=Path.Combine(Path.GetTempPath(),"Door-"+Guid.NewGuid()+".apk");
+    public readonly string FileName=Path.Combine(Path.GetTempPath(),"RoboLite-"+Guid.NewGuid()+".apk");
     public Apk.Info Candidate;
     public UpdateCheck(UpdateProfile profile){Profile=profile;}
     public void Search(CancellationToken token){
