@@ -17,6 +17,7 @@ sealed class AppWindow {
     readonly WorkProgress work;
     IntPtr mirror;
     bool endedInAndroid;
+    public int Step {get;private set;}
     public bool Closing {get;private set;}
 
     public AppWindow(string device,string id,string name,AndroidSession installed=null,
@@ -89,7 +90,8 @@ sealed class AppWindow {
                !AppTitle.Valid(title))
                 throw Errors.Shortcut.Fail();
             Taskbar.RefreshLinks(target,package,title);
-            work.Begin(1,3,"App-Fenster vorbereiten …");
+            Step=1;
+            work.Begin(Step,3,"App-Fenster vorbereiten …");
             var progress=work.Reporter(cancel.Token);
             await Task.Run(()=>{
                 if(session==null)session=new AndroidSession(target,cancel.Token,progress);
@@ -97,11 +99,13 @@ sealed class AppWindow {
             });
             cancel.Token.ThrowIfCancellationRequested();
             bool warm=session.Serial!=null;
-            work.Begin(2,3,"Android starten …",warm?null:"AndroidStart");
+            Step=2;
+            work.Begin(Step,3,"Android starten …",warm?null:"AndroidStart");
             await Task.Run(()=>session.Connect(cancel.Token));
             cancel.Token.ThrowIfCancellationRequested();
             work.Complete();
-            work.Begin(3,3,"App öffnen …","AppStart");
+            Step=3;
+            work.Begin(Step,3,"App öffnen …","AppStart");
             await RunWithUpdates();
         }catch(Exception ex){
             if(!cancel.IsCancellationRequested)MessageBox.Show(Errors.Describe(ex).Text,title,MessageBoxButtons.OK,MessageBoxIcon.Warning);

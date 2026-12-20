@@ -432,7 +432,8 @@ partial class Setup : AdaptiveForm {
         installed=null;
         launching=new AppWindow(target,id,name,session,this,(heading,message,percent)=>{
             caption.Text=name;
-            prompt.Text=heading+"\n"+message;
+            steps.SetStep(launching.Step);
+            prompt.Text=launching.Closing?heading+"\n"+message:message;
             meter.Style=percent<0?ProgressBarStyle.Marquee:ProgressBarStyle.Continuous;
             if(percent>=0)meter.Value=percent;
             Arrange();

@@ -21,7 +21,11 @@ partial class Setup {
         return approved;
     }
     bool simple=true,esat,hasEsat;
-    readonly Button manusa=new Button(),contact=new Button();
+    readonly Button manusa=new EsatButton(),contact=new Button();
+    readonly LaunchSteps steps=new LaunchSteps();
+    readonly PictureBox brand=new PictureBox{SizeMode=PictureBoxSizeMode.Zoom};
+    readonly Label wordmark=new Label{Text=Bootstrap.Product,TextAlign=ContentAlignment.MiddleLeft};
+    readonly Panel divider=new Panel{BackColor=Color.FromArgb(224,235,234)};
     readonly Panel guide=new Panel();
     readonly Button back=new Button(),ownFile=new Button(),fileChoice=new Button(),linkChoice=new Button(),
         paste=new Button(),next=new Button(),more=new Button(),another=new Button(),normal=new Button();
@@ -80,6 +84,9 @@ partial class Setup {
         page.Controls.Add(guide);
         guide.ForeColor=navy;
         guide.Controls.Add(meter);
+        brand.Image=Icon.ToBitmap();
+        wordmark.Font=new Font("Segoe UI",12,FontStyle.Bold);
+        guide.Controls.AddRange(new Control[]{steps,brand,wordmark,divider});
         GuideButton(decline,"Abbrechen",null);
         decline.BackColor=pale;
         decline.Click+=(s,e)=>decision.TrySetResult(false);
@@ -154,7 +161,7 @@ partial class Setup {
             foreach(var p in UpdateProfile.Profiles()){
                 if(String.IsNullOrWhiteSpace(p.Title))continue;
                 var profile=p;
-                var button=new Button();
+                var button=p.Package==Manusa.Package?(Button)new EsatButton():new Button();
                 GuideButton(button,"App öffnen",null,true);
                 button.Click+=(s,e)=>{
                     if(AppWindow.FocusExisting(profile.Title)){Close();return;}
@@ -219,8 +226,8 @@ partial class Setup {
             esat=false;
             source.Clear();address.Clear();draft=null;
             title.Text=Bootstrap.Product;title.Modified=false;
-            caption.Text=saved.Count==0?"Robo-Lite":"Deine Apps";
-            prompt.Text=saved.Count==0?"Welche App möchtest du einrichten?":"Tippe auf die App, die du öffnen möchtest.";
+            caption.Text=saved.Count==0?"App einrichten":"Deine Apps";
+            prompt.Text="";
         }else if(value==Step.Choose){
             caption.Text=esat?Manusa.Title:"Wo ist die App?";
             prompt.Text=esat?"Wähle die Datei oder den Link von Manusa.\nFür die Tür brauchst du eine Profi-Lizenz.":"Wähle die Datei oder den Link vom Hersteller.";
@@ -267,15 +274,29 @@ partial class Setup {
         bool stack=w<415;
         guide.Width=Px(width);
         bool confirm=step==Step.Confirm;
+        bool opening=waiting && launching!=null && !launching.Closing;
+        brand.Visible=wordmark.Visible=divider.Visible=home;
+        if(home){
+            Box(brand,x,y+7,30,30);
+            Box(wordmark,x+40,y,Math.Max(88,w-193),44);
+            Box(more,x+w-151,y,151,44);
+            Box(divider,x,y+56,w,1);
+            y+=78;
+        }
+        caption.TextAlign=home?ContentAlignment.MiddleLeft:ContentAlignment.MiddleCenter;
+        prompt.Visible=!home;
         bool canBack=!waiting && !confirm && step!=Step.Ready && !home;
         back.Visible=canBack;
         if(canBack){Box(back,x,y,112,46);y+=54;}
         int h=Lines(caption,w,44);Box(caption,x,y,w,h);y+=h+4;
-        h=Lines(prompt,w,30);Box(prompt,x,y,w,h);y+=h+22;
-        meter.Visible=waiting;
-        if(waiting){Box(meter,x,y,w,12);y+=36;}
+        if(!home){h=Lines(prompt,w,30);Box(prompt,x,y,w,h);y+=h+22;}
+        else y+=10;
+        steps.Visible=opening;
+        if(opening){Box(steps,x,y,w,48);y+=68;}
+        meter.Visible=waiting && !opening;
+        if(waiting && !opening){Box(meter,x,y,w,12);y+=36;}
         manusa.Visible=home && !hasEsat;
-        if(home && !hasEsat){Box(manusa,x,y,w,70);y+=82;}
+        if(home && !hasEsat){Box(manusa,x,y,w,104);y+=120;}
         fileChoice.Visible=linkChoice.Visible=choose;
         if(choose){
             int bw=stack?w:(w-14)/2,bh=stack?104:138;
@@ -295,7 +316,7 @@ partial class Setup {
         if(showFile){Box(chosen,x,y,w,56);y+=72;}
         foreach(var b in saved){
             b.Visible=home;
-            if(home){Box(b,x,y,w,66);y+=10+66;}
+            if(home){int bh=b is EsatButton?104:66;Box(b,x,y,w,bh);y+=16+bh;}
         }
         another.Visible=home;
         if(home){Box(another,x,y,w,56);y+=56;}
@@ -314,7 +335,7 @@ partial class Setup {
         decline.Visible=confirm;
         if(confirm){Box(decline,x,y+10,w,52);y+=62;}
         more.Visible=!waiting && !confirm;
-        if(!waiting && !confirm){Box(more,(width-186)/2,y+14,186,48);y+=62;}
+        if(!waiting && !confirm && !home){Box(more,(width-186)/2,y+14,186,48);y+=62;}
         guide.Height=Px(y+16);
         return y+16;
     }
