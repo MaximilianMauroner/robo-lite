@@ -359,6 +359,12 @@
     "action": "Du kannst eSAT weiter nutzen. Versuche es später mit besserem WLAN.",
     "detail": "Robo-Lite bricht den APKPure-Download nach mindestens zwei Sekunden unter durchschnittlich 128 KiB/s ab. Die installierte Version bleibt erhalten."
   },
+  "74": {
+    "key": "EsatChanged",
+    "summary": "Die eSAT-Datei bei APKPure hat sich geändert.",
+    "action": "Wähle eine eigene Datei von Manusa oder lade die neueste Ausgabe von Robo-Lite.",
+    "detail": "Für die Ersteinrichtung stimmt der SHA-256-Wert des Downloads nicht mit der getesteten APK überein. Die Datei wurde nicht installiert."
+  },
   "99": {
     "key": "Unknown",
     "summary": "Etwas ist schiefgegangen.",

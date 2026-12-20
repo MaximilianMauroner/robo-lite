@@ -21,6 +21,7 @@ static class Bootstrap {
     public static readonly string Folder=Path.Combine(Local,Id);
     // Existing desktop shortcuts point at this private copy, not at the downloaded installer.
     public static string InstallLauncher(bool onlyExisting){
+        if(Removal.IsInstalled)return Removal.Installed;
         string player=Path.Combine(Folder,Id+".exe");
         string source=typeof(Bootstrap).Assembly.Location;
         if(String.Equals(source,player,StringComparison.OrdinalIgnoreCase) ||
@@ -61,23 +62,11 @@ static class Bootstrap {
             if(p.ExitCode!=0 && p.ExitCode!=3010) throw Errors.Virtualization.Fail();
         }
     }
-    static void Get(string url,string file,long expected,string label,IProgress<string> progress,CancellationToken cancel){
-        var request=(HttpWebRequest)WebRequest.Create(url.StartsWith("https://",StringComparison.Ordinal) ? url : "https://dl.google.com/android/repository/"+url);
-        request.UserAgent="Robo-Lite/3.0";
-        request.Timeout=45000;
-        using(cancel.Register(request.Abort))
-        using(var response=request.GetResponse())
-        using(var input=response.GetResponseStream())
-        using(var output=File.Open(file,FileMode.CreateNew,FileAccess.Write)){
-            var buf=new byte[131072]; int count,last=-1;
-            while((count=input.Read(buf,0,buf.Length))!=0){
-                output.Write(buf,0,count);
-                if(output.Length>expected)throw Errors.Incomplete.Fail();
-                int percent=(int)(output.Length*100/expected);
-                if(percent!=last){progress.Report(label+" · "+percent+" %");last=percent;}
-            }
-            if(output.Length!=expected)throw Errors.Incomplete.Fail();
-        }
+    static void Get(string url,string file,long expected,string label,Action<string,int> progress,CancellationToken cancel){
+        var address=new Uri(url.StartsWith("https://",StringComparison.Ordinal)?url:"https://dl.google.com/android/repository/"+url);
+        string tag=null;
+        using(var output=File.Open(file,FileMode.CreateNew,FileAccess.Write))
+            Transfer.Get(address,output,expected,cancel,ref tag,false,progress,label,expected);
     }
     // The Google image exceeds 4 GiB. Framework ZipFile rejects its ZIP64 header.
     static void Extract(string zip,string unpack,bool large){
@@ -92,7 +81,7 @@ static class Bootstrap {
                 throw Errors.Unpack.Fail();
         }
     }
-    static void Package(string url,long size,string hash,string folder,string marker,string label,IProgress<string> progress,CancellationToken cancel){
+    static void Package(string url,long size,string hash,string folder,string marker,string label,Action<string,int> progress,CancellationToken cancel){
         cancel.ThrowIfCancellationRequested();
         string destination=Path.Combine(Root,folder);
         if(File.Exists(Path.Combine(destination,marker)))return;
@@ -100,16 +89,16 @@ static class Bootstrap {
         Directory.CreateDirectory(work);
         try{
             string zip=Path.Combine(work,"download.zip");
-            progress.Report(label+" wird geladen …");
+            progress(label+" wird geladen …",-1);
             Get(url,zip,size,label,progress,cancel);
-            progress.Report(label+" wird geprüft …");
+            progress(label+" wird geprüft …",-1);
             using(var sha=SHA256.Create())
             using(var input=File.OpenRead(zip)){
                 if(!String.Equals(BitConverter.ToString(sha.ComputeHash(input)).Replace("-",""),hash,StringComparison.OrdinalIgnoreCase))
                     throw Errors.Integrity.Fail();
             }
             cancel.ThrowIfCancellationRequested();
-            progress.Report(label+" wird entpackt …");
+            progress(label+" wird entpackt …",-1);
             string unpack=Path.Combine(work,"files");
             try{Extract(zip,unpack,folder==Image(Google)+@"\x86_64");}
             catch(InvalidDataException){throw Errors.Unpack.Fail();}
@@ -123,13 +112,13 @@ static class Bootstrap {
     }
     const string WindowFolder="scrcpy-win64-v5.1";
     public static string WindowExe {get{return Path.Combine(Root,WindowFolder,"scrcpy.exe");}}
-    public static void PrepareWindow(IProgress<string> progress,CancellationToken cancel){
+    public static void PrepareWindow(Action<string,int> progress,CancellationToken cancel){
         Directory.CreateDirectory(Root);
         Package("https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-win64-v5.1.zip",
             11573911,"c605b06a5875f54dcceecc499dcee0eca0e3102ecfacf738660c12dbcbdc78d4",
             WindowFolder,"scrcpy.exe","App-Fenster (scrcpy)",progress,cancel);
     }
-    public static void Prepare(string name,IProgress<string> progress,CancellationToken cancel){
+    public static void Prepare(string name,Action<string,int> progress,CancellationToken cancel){
         Directory.CreateDirectory(Root);
         var drive=new DriveInfo(Path.GetPathRoot(Root));
         long minimum=Managed(name)?(name==Google?8000000000L:5000000000L):35000000L;

@@ -2,18 +2,23 @@
 
 ## Einfach starten
 
-- Für die Türsteuerung tippe auf **Manusa eSAT 2.0**. Für eine andere App wähle **Andere App installieren**.
+- Für die Türsteuerung tippe auf **Manusa eSAT 2.0 einrichten**. Tippe auf **Von APKPure herunterladen** oder **Eigene Datei oder Link verwenden**. Für eine andere App wähle **Andere App installieren**.
 - Ist die App schon eingerichtet? Tippe auf die Taste mit dem Namen der App oder auf ihr Symbol auf dem Desktop.
 - Liegt `Manusa-eSAT.apk` im selben Ordner wie der Installer? Dann bietet Robo-Lite dir die Datei direkt an. Entpacke ein ZIP vorher vollständig.
 - Hast du eine Datei? Tippe auf den **Ordner** und wähle die Datei.
 - Hast du einen Link? Kopiere den Link. Tippe auf die **Kette** und dann auf **Link einfügen**.
-- Mit **Vorlesen** hörst du den aktuellen Schritt. Dafür braucht Windows eine deutsche Stimme.
 - Prüfe, von wem die App kommt. Tippe nur bei einer vertrauten Quelle auf **App einrichten**. Lies die Hinweise zu den Lizenzen und bestätige sie nur, wenn du einverstanden bist.
 - Tippe am Ende auf **App öffnen**. Danach findest du auf dem Desktop das Symbol der App.
 
+## Fortschritt und Verbindungsabbrüche
+
+Die Einrichtung zeigt vier Schritte für die App-Datei, die benötigte Android-Umgebung, den Android-Start und die Installation. Prozent und geschätzte Restzeit gelten für die gerade geladene Datei. Bei Android-Start und Installation erscheint die bisherige Dauer. Als Vergleich dient der letzte erfolgreiche Vorgang auf dem PC oder ein gekennzeichneter Testwert.
+
+Bei einem vorübergehenden Verbindungsfehler versucht Robo-Lite den Download bis zu fünfmal erneut. Unterstützt der Server Teilübertragungen mit einer eindeutigen Dateikennung, werden bereits geladene Daten weiterverwendet. Andernfalls startet nur die betroffene Datei neu. Abbrechen oder Schließen verwirft angefangene Dateien. Bereits fertig eingerichtete Komponenten bleiben verfügbar.
+
 ## Woher kommen neue eSAT-Versionen?
 
-Richte eSAT zuerst mit einer vertrauenswürdigen APK ein. Öffne dann **Einstellungen → Updates …** und wähle **Manusa eSAT 2.0**. Bei einer lokalen Installation ohne eigene Quelle ist **APKPure für eSAT** vorgeschlagen. APKPure ist ein Drittanbieter. Allein durch das Öffnen des Dialogs wird keine Verbindung aufgebaut.
+Richte eSAT zuerst ein. Öffne dann **Einstellungen → Updates …** und wähle **Manusa eSAT 2.0**. Bei einer lokalen Installation ohne eigene Quelle ist **APKPure für eSAT** vorgeschlagen. APKPure ist ein Drittanbieter. Allein durch das Öffnen des Dialogs wird keine Verbindung aufgebaut.
 
 - **Einmal suchen** – Tippe auf **Jetzt bei APKPure suchen**. Ein Fund wird heruntergeladen. Die Installation musst du bestätigen.
 - **Regelmäßig suchen** – Aktiviere **Beim Öffnen im Hintergrund suchen und laden** und tippe auf **Speichern**. Beim Speichern übernimmt eine vorhandene Desktop-Verknüpfung die neue Robo-Lite-Version. Schließe dafür vorher eSAT. Die App startet unabhängig von der Prüfung. Nach dem Schließen fragt Robo-Lite vor der Installation. Zum Abschalten entferne den Haken und speichere erneut.

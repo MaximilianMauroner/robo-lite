@@ -171,8 +171,12 @@ sealed class UpdateDialog : AdaptiveForm {
             pending=new CancellationTokenSource();
             foreach(Control c in new Control[]{profiles,kind,url,asset,check,automatic,manual,save})c.Enabled=false;
             result.ForeColor=muted;result.Text=p.Pure?"Prüfe APKPure. Eine neue Version wird heruntergeladen …":"Suche nach einer neueren APK …";
-            using(var job=new UpdateCheck(p)){
-                await Task.Run(()=>job.Search(pending.Token));
+            using(var job=new UpdateCheck(p))
+            using(var work=new WorkProgress((heading,message,percent)=>result.Text=heading+" · "+message)){
+                work.Begin(1,2,"Nach Updates suchen …");
+                var progress=work.Reporter(pending.Token);
+                await Task.Run(()=>job.Search(pending.Token,progress));
+                work.Stop();
                 if(pending.IsCancellationRequested)return;
                 if(job.Candidate==null){result.Text="Die App ist auf dem neuesten Stand.";return;}
                 if(MessageBox.Show(this,p.Title+" auf Version "+job.Candidate.Version+" aktualisieren?\nSchließe zuerst das App-Fenster. Dabei werden auch die angezeigten Einstellungen gespeichert.",
@@ -180,7 +184,7 @@ sealed class UpdateDialog : AdaptiveForm {
                     result.Text="Verfügbar   "+job.Candidate.Version;return;
                 }
                 if(p.Pure && p.Check)Bootstrap.InstallLauncher(true);
-                applying=true;result.Text="Android prüft und installiert das Update …";
+                applying=true;work.Begin(2,2,"Update installieren …");
                 await Task.Run(()=>{using(var session=new AndroidSession(p.Target)){session.Connect(CancellationToken.None);job.Apply(session);}});
                 Current.Code=p.Code;Current.Version=p.Version;Current.Url=p.Url;Current.Kind=p.Kind;
                 Current.ETag=p.ETag;Current.Asset=p.Asset;Current.Check=p.Check;Current.Automatic=p.Automatic;

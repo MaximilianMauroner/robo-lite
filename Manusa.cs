@@ -12,6 +12,12 @@ static class Manusa {
     public const string Contact="https://www.manusa.com/de/kontakt";
     public const string FileName="Manusa-eSAT.apk";
 
+    // With no installed signature to compare, accept only the tested APK on first download.
+    public const string TestedHash="2f228f121943f9aced6c10178fd397898698bd492747c2cde6989c4ea055f551";
+    public static UpdateProfile FirstDownload(){
+        return new UpdateProfile{Package=Package,Url=Latest,Check=false,Automatic=false};
+    }
+
     // A package match prevents accidental mix-ups. It is not proof of publisher identity.
     public static void CheckPackage(string id){
         if(!String.Equals(id,Package,StringComparison.Ordinal))throw Errors.NotEsat.Fail();

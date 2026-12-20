@@ -87,58 +87,6 @@ public sealed class UpdateProfile {
         if(Kind!=0 && Kind!=2)throw Errors.UpdateSettings.Fail();
         return url;
     }
-    // Follow HTTPS redirects explicitly, including signed GitHub asset URLs.
-    static bool Get(Uri url,Stream output,long limit,CancellationToken cancel,ref string etag,bool pure=false){
-        for(int i=0;i<8;i++){
-            cancel.ThrowIfCancellationRequested();
-            var req=(HttpWebRequest)WebRequest.Create(url);
-            if(pure && (url.Port!=443 || (url.Host!="d.apkpure.net" && url.Host!="data.winudf.com")))
-                throw Errors.Redirect.Fail();
-            req.AllowAutoRedirect=false;
-            req.UserAgent="Robo-Lite/3.0";
-            req.Timeout=pure?6000:15000;req.ReadWriteTimeout=pure?6000:20000;
-            req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
-            if(!String.IsNullOrEmpty(etag))req.Headers[HttpRequestHeader.IfNoneMatch]=etag;
-            using(cancel.Register(req.Abort)){
-                HttpWebResponse response;
-                try{response=(HttpWebResponse)req.GetResponse();}
-                catch(WebException ex){
-                    var error=ex.Response as HttpWebResponse;
-                    if(error!=null){
-                        var status=error.StatusCode;
-                        error.Dispose();
-                        if(status==HttpStatusCode.NotModified)return false;
-                        throw Errors.Http(status).Fail();
-                    }
-                    throw;
-                }
-                using(response){
-                    if(response.StatusCode==HttpStatusCode.NotModified)return false;
-                    if((int)response.StatusCode>=300 && (int)response.StatusCode<400){
-                        url=Https(new Uri(url,response.Headers["Location"]).AbsoluteUri);continue;
-                    }
-                    if(response.StatusCode!=HttpStatusCode.OK)throw Errors.Download.Fail();
-                    if(response.ContentLength>limit)throw Errors.DownloadSize.Fail();
-                    string received=response.Headers["ETag"];
-                    if(pure && !String.IsNullOrEmpty(etag) && received==etag)return false;
-                    etag=received;
-                    var elapsed=Stopwatch.StartNew();
-                    using(var input=response.GetResponseStream()){
-                        byte[] buffer=new byte[81920];int n;
-                        while((n=input.Read(buffer,0,buffer.Length))>0){
-                            cancel.ThrowIfCancellationRequested();
-                            if(output.Length+n>limit)throw Errors.DownloadSize.Fail();
-                            if(pure && Slow(output.Length+n,elapsed.ElapsedMilliseconds))throw Errors.SlowInternet.Fail();
-                            output.Write(buffer,0,n);
-                        }
-                        if(response.ContentLength>=0 && output.Length!=response.ContentLength)throw Errors.Incomplete.Fail();
-                    }
-                    return true;
-                }
-            }
-        }
-        throw Errors.Redirect.Fail();
-    }
     public sealed class Release {
         public sealed class Item {public string name{get;set;} public string browser_download_url{get;set;} public long id{get;set;} }
         public Item[] assets{get;set;}
@@ -163,17 +111,16 @@ public sealed class UpdateProfile {
         if(result==null)throw Errors.NoAsset.Fail();
         return Https(result);
     }
-    public bool Download(string path,CancellationToken cancel,bool initial=false){
+    public bool Download(string path,CancellationToken cancel,bool initial=false,Action<string,int> progress=null){
         Uri url=Validate();
         Release release=null;
         string identity=null;
         string tag=initial?null:CacheTag;
-        if(Pure && !System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable())
-            throw Errors.Connection.Fail();
+
         if(Kind!=0){
             using(var meta=new MemoryStream()){
                 string unused=null;
-                Get(url,meta,2097152,cancel,ref unused);
+                Transfer.Get(url,meta,2097152,cancel,ref unused,false,progress,"Versionsinformationen");
                 release=Parse<Release>(Encoding.UTF8.GetString(meta.ToArray()).TrimStart('\ufeff'),Errors.Metadata);
                 if(release==null)throw Errors.Metadata.Fail();
             }
@@ -184,12 +131,14 @@ public sealed class UpdateProfile {
             tag=null;
         }
         using(var stream=new FileStream(path,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None)){
-            if(!Get(url,stream,1073741824,cancel,ref tag,Pure))return false;
-            if(Kind==2 && !String.IsNullOrEmpty(release.sha256)){
+            if(!Transfer.Get(url,stream,1073741824,cancel,ref tag,Pure,progress))return false;
+            if(progress!=null)progress("App-Datei prüfen …",-1);
+            string expected=initial && Pure?Manusa.TestedHash:Kind==2?release.sha256:null;
+            if(!String.IsNullOrEmpty(expected)){
                 stream.Position=0;
                 using(var sha=SHA256.Create())
-                    if(!String.Equals(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-",""),release.sha256,StringComparison.OrdinalIgnoreCase))
-                        throw Errors.Integrity.Fail();
+                    if(!String.Equals(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-",""),expected,StringComparison.OrdinalIgnoreCase))
+                        throw (initial && Pure?Errors.EsatChanged:Errors.Integrity).Fail();
             }
         }
         var info=Apk.Read(path);
@@ -206,8 +155,8 @@ sealed class UpdateCheck : IDisposable {
     public readonly string FileName=Path.Combine(Path.GetTempPath(),"RoboLite-"+Guid.NewGuid()+".apk");
     public Apk.Info Candidate;
     public UpdateCheck(UpdateProfile profile){Profile=profile;}
-    public void Search(CancellationToken token){
-        if(Profile.Download(FileName,token))Candidate=Apk.Read(FileName);
+    public void Search(CancellationToken token,Action<string,int> progress=null){
+        if(Profile.Download(FileName,token,false,progress))Candidate=Apk.Read(FileName);
     }
     public void Apply(AndroidSession session){
         if(Candidate==null)throw Errors.NotNewer.Fail();

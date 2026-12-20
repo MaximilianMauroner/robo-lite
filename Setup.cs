@@ -26,6 +26,7 @@ partial class Setup : AdaptiveForm {
     readonly Button updates=new Button();
     AndroidSession installed;
     bool working,invalidFile;
+    readonly WorkProgress work;
     CancellationTokenSource cancellation;
     readonly Button cancelDownload=new Button();
     const string local = "Lokaler ADB-Port";
@@ -97,7 +98,10 @@ partial class Setup : AdaptiveForm {
         Box(normal,x,y+60,w,46);
         return y+124;
     }
-    Setup() {
+    readonly string prepared;
+    Setup():this(null){}
+    Setup(string companion) {
+        prepared=companion;
         Text=Bootstrap.Product;BackColor=Color.White;ForeColor=navy;
         Font=new Font("Segoe UI",11);
         Icon=Icon.ExtractAssociatedIcon(typeof(Setup).Assembly.Location);
@@ -120,6 +124,15 @@ partial class Setup : AdaptiveForm {
         state.Font=status.Font=small;state.ForeColor=status.ForeColor=muted;
         state.UseMnemonic=status.UseMnemonic=false;
         page.Controls.Add(state);page.Controls.Add(status);
+        work=new WorkProgress((stepText,message,percent)=>{
+            if(simple){
+                caption.Text=stepText;
+                meter.Style=percent<0?ProgressBarStyle.Marquee:ProgressBarStyle.Continuous;
+                if(percent>=0)meter.Value=percent;
+            }
+            status.Text=simple?message:stepText+" · "+message;
+        });
+        FormClosed+=(s,e)=>work.Dispose();
         status.TextChanged+=(s,e)=>{
             if(simple && step==Step.Wait)prompt.Text=status.Text;
             Arrange();
@@ -143,6 +156,7 @@ partial class Setup : AdaptiveForm {
         if(area.Width>=Px(1060) && area.Width>area.Height)Adapt(640,420,820,LayoutSetup);
         else Adapt(540,436,820,LayoutSetup);
         FormClosing+=(s,e)=>{
+            if(decision!=null)decision.TrySetResult(false);
             if(working){e.Cancel=true;if(cancellation!=null)cancellation.Cancel();}
         };
         FormClosed+=(s,e)=>{Cleanup();if(installed!=null)installed.Dispose();};
@@ -282,22 +296,25 @@ partial class Setup : AdaptiveForm {
         invalidFile=false;Busy(true);finish.Visible=false;package=null;status.ForeColor=muted;
         try{
             if(installed!=null){await Task.Run(()=>installed.Dispose());installed=null;}
+            work.Begin(1,4,"App-Datei prüfen …");
             string file=source.Text.Trim().Trim('"');
             Uri url;
             settings=draft??UpdateProfile.From("");
             if(Uri.TryCreate(file,UriKind.Absolute,out url) && url.Scheme=="https"){
-                settings=draft??UpdateProfile.From(file);
+                settings=PresetDownload?Manusa.FirstDownload():draft??UpdateProfile.From(file);
                 Cleanup();
                 temp=file=Path.Combine(Path.GetTempPath(),"RoboLite-"+Guid.NewGuid()+".apk");
-                status.Text="Die App wird heruntergeladen …";
+                work.Begin(1,4,"Download vorbereiten …");
                 DownloadMode(true);
-                try{await Task.Run(()=>settings.Download(file,cancellation.Token,true));}
+                var report=work.Reporter(cancellation.Token);
+                try{await Task.Run(()=>settings.Download(file,cancellation.Token,true,report));}
                 catch(Exception){
                     if(!cancellation.IsCancellationRequested)throw;
                     status.Text="Download abgebrochen.";return;
                 }finally{DownloadMode(false);}
             } else if(!File.Exists(file) || !file.EndsWith(".apk",StringComparison.OrdinalIgnoreCase))
                 throw Errors.Source.Fail();
+            work.Begin(1,4,"App-Datei prüfen …");
             file=Path.GetFullPath(file);
             var info=await Task.Run(()=>Apk.Read(file));
             string id=info.Package;
@@ -305,8 +322,11 @@ partial class Setup : AdaptiveForm {
             if(selected==automatic || selected==google)
                 arm=await Task.Run(()=>Apk.RequiresArm64(file));
             string display=Target()==Bootstrap.Google?google:Target()==Bootstrap.Name?"Android 14":Target();
+            work.Stop();
             string question=esat?"Manusa eSAT 2.0 installieren?\n\nVerwende nur Dateien direkt von Manusa. Für den Türzugriff brauchst du eine Profi-Lizenz von Manusa.":simple?"Diese App installieren?\n\n"+id+"\n\nNur installieren, wenn du die Quelle kennst.":"„"+id+"“ auf „"+display+"“ installieren?\n\nFahre nur fort, wenn du der Quelle vertraust.";
-            if(MessageBox.Show(this,question,"App installieren",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){status.Text="Installation abgebrochen.";return;}
+            bool approved=simple && PresetDownload?await ConfirmEsat():MessageBox.Show(this,question,"App installieren",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+            if(!approved){status.Text="Installation abgebrochen.";return;}
+            work.Begin(2,4,"Android vorbereiten …");
             string target=Target();
             bool managed=Bootstrap.Managed(target);
             if((managed && !Bootstrap.Ready(target)) || (!managed && Android.Root==null)){
@@ -314,7 +334,7 @@ partial class Setup : AdaptiveForm {
                 DownloadMode(true);
                 try{
                     var token=cancellation.Token;
-                    var progress=new Progress<string>(message=>{if(cancellation!=null && !token.IsCancellationRequested)status.Text=message;});
+                    var progress=work.Reporter(token);
                     await Task.Run(()=>Bootstrap.Prepare(target,progress,token));
                 }catch(Exception){
                     if(!cancellation.IsCancellationRequested)throw;
@@ -325,7 +345,7 @@ partial class Setup : AdaptiveForm {
                 if(MessageBox.Show(this,"Windows braucht eine weitere Funktion, damit die App läuft. Jetzt die Windows-Hypervisor-Plattform einschalten?\n\nSpeichere zuerst deine Arbeit. Du brauchst Administratorrechte und musst danach den PC neu starten.","Virtualisierung einrichten",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes){
                     status.Text=Errors.Virtualization.Text;return;
                 }
-                status.Text="Windows-Funktion wird aktiviert …";
+                work.Begin(2,4,"Windows-Funktion wird aktiviert …");
                 await Task.Run(()=>Bootstrap.EnableHypervisor());
                 status.Text="Starte den PC neu. Öffne danach dieses Programm noch einmal.";return;
             }
@@ -333,19 +353,28 @@ partial class Setup : AdaptiveForm {
                 DownloadMode(true);
                 try{
                     var token=cancellation.Token;
-                    var progress=new Progress<string>(message=>{if(cancellation!=null && !token.IsCancellationRequested)status.Text=message;});
+                    var progress=work.Reporter(token);
                     await Task.Run(()=>Bootstrap.PrepareWindow(progress,token));
                 }catch(Exception){
                     if(!cancellation.IsCancellationRequested)throw;
                     status.Text="Download abgebrochen.";return;
                 }finally{DownloadMode(false);}
             }
-            status.Text="Die App wird installiert. Das kann etwas dauern.";
-            installed=new AndroidSession(target);
-            await Task.Run(()=>{
-                try{installed.Install(file,id);}
-                catch{installed.Dispose();installed=null;throw;}
-            });
+            work.Begin(3,4,"Android starten …","AndroidStart","Erster Start am Test-PC: ca. 38 Sek.");
+            installed=await Task.Run(()=>new AndroidSession(target));
+            Exception installError=null;
+            try{
+                await Task.Run(()=>installed.Connect(CancellationToken.None));
+                work.Complete();
+                work.Begin(4,4,"App installieren …",id==Manusa.Package?"EsatInstall":"AppInstall",
+                    id==Manusa.Package?"Auf dem Test-PC: ca. 6 Sek.":null);
+                await Task.Run(()=>installed.Install(file,id));
+            }catch(Exception ex){installError=ex;}
+            if(installError!=null){
+                await Task.Run(()=>installed.Dispose());installed=null;
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(installError).Throw();
+            }
+            work.Complete();
             var existing=UpdateProfile.Load(target,id);
             if(!title.Modified && existing!=null && !String.IsNullOrWhiteSpace(existing.Title))
                 title.Text=existing.Title;
@@ -358,7 +387,7 @@ partial class Setup : AdaptiveForm {
             install.Visible=false;finish.Visible=!simple;
             status.Text="Version "+info.Version+" installiert. Jetzt Verknüpfungen erstellen.";
         } catch(Exception ex){Error(ex);}
-        finally{Busy(false);Cleanup();}
+        finally{work.Stop();Busy(false);Cleanup();}
     }
     void SaveShortcuts(){
         string name=title.Text.Trim();
@@ -391,7 +420,6 @@ partial class Setup : AdaptiveForm {
         }
     }
     void OpenWindow(string target,string id,string name,AndroidSession session){
-        StopReading();
         var app=new AppWindow(target,id,name,session);
         installed=null;
         app.FormClosed+=(s,e)=>Close();
@@ -418,6 +446,11 @@ partial class Setup : AdaptiveForm {
             if(!AppWindow.FocusExisting(name))Application.Run(new AppWindow(args[1],args[2],name));
             return;
         }
-        Application.Run(new Setup());
+        if(args.Length==1 && (args[0]=="--remove" || args[0]=="--remove-data")){
+            Environment.ExitCode=Removal.Run(args[0]=="--remove-data");
+            return;
+        }
+        string companion=args.Length==2 && args[0]=="--setup" && Path.GetFileName(args[1])==Manusa.FileName && File.Exists(args[1])?args[1]:null;
+        Application.Run(new Setup(companion));
     }
 }

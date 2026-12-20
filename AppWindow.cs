@@ -15,6 +15,7 @@ sealed class AppWindow : Form {
     readonly CancellationTokenSource cancel=new CancellationTokenSource();
     readonly Label state=new Label();
     bool finished;
+    readonly WorkProgress work;
 
     public AppWindow(string device,string id,string name,AndroidSession installed=null){
         target=device; package=id; title=name; session=installed;
@@ -26,17 +27,24 @@ sealed class AppWindow : Form {
         StartPosition=FormStartPosition.CenterScreen;
         FormBorderStyle=FormBorderStyle.FixedSingle;
         MaximizeBox=false;
-        ClientSize=new Size(398,118);
+        ClientSize=new Size(398,152);
         BackColor=Color.White;
         ForeColor=Color.FromArgb(18,43,64);
         Controls.Add(new PictureBox{Image=Icon.ToBitmap(),Location=new Point(24,28),Size=new Size(36,36),SizeMode=PictureBoxSizeMode.CenterImage});
         Controls.Add(new Label{Text=name,AutoEllipsis=true,Font=new Font("Segoe UI",13,FontStyle.Bold),Location=new Point(76,17),Size=new Size(298,30)});
-        state.SetBounds(77,51,305,36);
+        state.SetBounds(77,51,305,72);
         state.Text="App wird geöffnet …";
         Controls.Add(state);
-        Controls.Add(new ProgressBar{Style=ProgressBarStyle.Marquee,MarqueeAnimationSpeed=28,Location=new Point(24,93),Size=new Size(350,6)});
+        var meter=new ProgressBar{Style=ProgressBarStyle.Marquee,MarqueeAnimationSpeed=28,Location=new Point(24,126),Size=new Size(350,8)};
+        Controls.Add(meter);
+        work=new WorkProgress((heading,message,percent)=>{
+            state.Text=heading+"\n"+message;
+            meter.Style=percent<0?ProgressBarStyle.Marquee:ProgressBarStyle.Continuous;
+            if(percent>=0)meter.Value=percent;
+        });
+        FormClosed+=(s,e)=>work.Dispose();
         Shown+=async(s,e)=>await Open();
-        FormClosing+=(s,e)=>{if(!finished){e.Cancel=true;state.Text="Wird beendet …";cancel.Cancel();}};
+        FormClosing+=(s,e)=>{if(!finished){e.Cancel=true;work.Stop();state.Text="Wird beendet …";cancel.Cancel();}};
     }
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
@@ -83,13 +91,19 @@ sealed class AppWindow : Form {
             if(!Regex.IsMatch(package,@"\A[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+\z") ||
                !AppTitle.Valid(title))
                 throw Errors.Shortcut.Fail();
-            var progress=new Progress<string>(msg=>state.Text=msg);
+            work.Begin(1,3,"App-Fenster vorbereiten …");
+            var progress=work.Reporter(cancel.Token);
             await Task.Run(()=>{
                 if(session==null)session=new AndroidSession(target,cancel.Token);
                 Bootstrap.PrepareWindow(progress,cancel.Token);
-                session.Connect(cancel.Token);
             });
             cancel.Token.ThrowIfCancellationRequested();
+            bool warm=session.Serial!=null;
+            work.Begin(2,3,"Android starten …",warm?null:"AndroidStart");
+            await Task.Run(()=>session.Connect(cancel.Token));
+            cancel.Token.ThrowIfCancellationRequested();
+            work.Complete();
+            work.Begin(3,3,"App öffnen …","AppStart");
             await RunWithUpdates();
         }catch(Exception ex){
             if(!cancel.IsCancellationRequested)MessageBox.Show(Errors.Describe(ex).Text,title,MessageBoxButtons.OK,MessageBoxIcon.Warning);
@@ -143,7 +157,7 @@ sealed class AppWindow : Form {
                     window.Refresh();
                     var handle=AppHandle(window,title);
                     if(handle!=IntPtr.Zero){
-                        Hide();visible=true;
+                        work.Complete();Hide();visible=true;
                         ShowWindowAsync(handle,3); // SW_MAXIMIZE, retaining the taskbar and Snap
                         SetForegroundWindow(handle);
                     }else if(cancel.IsCancellationRequested || timer.Elapsed.TotalSeconds>55){

@@ -6,18 +6,29 @@ using System.Windows.Forms;
 using System.Collections.Generic;
 
 partial class Setup {
-    enum Step { Home, Choose, Link, Review, Wait, Ready, InvalidFile }
+    enum Step { Home, Choose, Link, Review, Wait, Confirm, Ready, InvalidFile }
     Step step;
+    readonly ProgressBar meter=new ProgressBar();
+    readonly Button decline=new Button();
+    System.Threading.Tasks.TaskCompletionSource<bool> decision;
+    async System.Threading.Tasks.Task<bool> ConfirmEsat(){
+        decision=new System.Threading.Tasks.TaskCompletionSource<bool>();
+        Go(Step.Confirm);
+        decline.Focus();
+        bool approved=await decision.Task;
+        decision=null;
+        Go(Step.Wait);
+        return approved;
+    }
     bool simple=true,esat,hasEsat;
     readonly Button manusa=new Button(),contact=new Button();
     readonly Panel guide=new Panel();
-    readonly Button back=new Button(),listen=new Button(),fileChoice=new Button(),linkChoice=new Button(),
+    readonly Button back=new Button(),ownFile=new Button(),fileChoice=new Button(),linkChoice=new Button(),
         paste=new Button(),next=new Button(),more=new Button(),another=new Button(),normal=new Button();
     readonly Label caption=new Label(),prompt=new Label(),notice=new Label(),chosen=new Label();
     readonly TextBox address=new TextBox();
     readonly List<Button> saved=new List<Button>();
     Panel addressBox;
-    dynamic speaker;
     readonly Color pale=Color.FromArgb(230,244,241);
 
     Bitmap Symbol(string name,Color color,int size){
@@ -38,9 +49,6 @@ partial class Setup {
                     g.DrawArc(p,i*4-5,-5,10,10,i==1?90:270,125);
                 }
                 g.DrawLine(p,-6,0,6,0);
-            }else if(name=="sound"){
-                g.DrawPolygon(p,new[]{new Point(3,12),new Point(9,12),new Point(16,6),new Point(16,26),new Point(9,20),new Point(3,20)});
-                g.DrawArc(p,10,9,13,14,-50,100);g.DrawArc(p,6,4,23,24,-47,94);
             }else if(name=="back"){
                 g.DrawLines(p,new[]{new Point(14,7),new Point(5,16),new Point(14,25)});g.DrawLine(p,6,16,27,16);
 
@@ -71,6 +79,10 @@ partial class Setup {
     void BuildGuide(){
         page.Controls.Add(guide);
         guide.ForeColor=navy;
+        guide.Controls.Add(meter);
+        GuideButton(decline,"Abbrechen",null);
+        decline.BackColor=pale;
+        decline.Click+=(s,e)=>decision.TrySetResult(false);
         foreach(var c in new[]{caption,prompt,notice,chosen}){
             c.TextAlign=ContentAlignment.MiddleCenter;c.UseMnemonic=false;guide.Controls.Add(c);
         }
@@ -79,7 +91,9 @@ partial class Setup {
         notice.Font=bold;notice.ForeColor=Color.FromArgb(159,52,29);
         chosen.BackColor=pale;chosen.Font=bold;chosen.AutoEllipsis=true;
         GuideButton(back,"Zurück","back");
-        GuideButton(listen,"Vorlesen","sound");
+        GuideButton(ownFile,"Eigene Datei oder Link verwenden",null);
+        ownFile.BackColor=pale;
+        ownFile.Click+=(s,e)=>{source.Clear();address.Clear();Go(Step.Choose);};
         GuideButton(fileChoice,"Datei wählen","folder",false,true);
         GuideButton(linkChoice,"Link eingeben","link",false,true);
         addressBox=Input(address,"","Link vom Hersteller");
@@ -87,12 +101,11 @@ partial class Setup {
         GuideButton(paste,"Link einfügen",null);
         paste.BackColor=pale;
         GuideButton(next,"Weiter",null,true);
-        GuideButton(manusa,Manusa.Title,null,true);
+        GuideButton(manusa,Manusa.Title+" einrichten",null,true);
         GuideButton(another,"Andere App installieren","plus");
         another.BackColor=pale;
         GuideButton(contact,"Manusa kontaktieren",null);
         contact.Click+=(s,e)=>{
-            StopReading();
             try{System.Diagnostics.Process.Start(Manusa.Contact);}
             catch(Exception){Tell(Errors.ManusaContact.Text);}
         };
@@ -103,13 +116,13 @@ partial class Setup {
         normal.Click+=(s,e)=>SwitchMode(true);
         more.Click+=(s,e)=>SwitchMode(false);
         back.Click+=(s,e)=>{
-            if(step==Step.Review && source.Text.StartsWith("https://",StringComparison.OrdinalIgnoreCase)){
+            if(step==Step.Review && PresetDownload)Go(Step.Home);
+            else if(step==Step.Review && source.Text.StartsWith("https://",StringComparison.OrdinalIgnoreCase)){
                 address.Text=source.Text;Go(Step.Link);
             }
             else if(step==Step.Choose)Go(Step.Home);
             else Go(Step.Choose);
         };
-        listen.Click+=(s,e)=>ReadStep();
         fileChoice.Click+=(s,e)=>PickFile();
         linkChoice.Click+=(s,e)=>{Go(Step.Link);address.Focus();};
         another.Click+=(s,e)=>ChooseApp(false);
@@ -122,7 +135,8 @@ partial class Setup {
         };
         address.TextChanged+=(s,e)=>Tell("");
         next.Click+=async(s,e)=>{
-            if(step==Step.Link)CheckLink();
+            if(step==Step.Confirm)decision.TrySetResult(true);
+            else if(step==Step.Link)CheckLink();
             else if(step==Step.InvalidFile)PickFile();
             else if(step==Step.Review){
                 Go(Step.Wait);
@@ -142,12 +156,11 @@ partial class Setup {
                 var button=new Button();
                 GuideButton(button,"App öffnen",null,true);
                 button.Click+=(s,e)=>{
-                    StopReading();
                     if(AppWindow.FocusExisting(profile.Title)){Close();return;}
                     OpenWindow(profile.Target,profile.Package,profile.Title,null);
                 };
-                saved.Add(button);
-                if(p.Package==Manusa.Package)hasEsat=true;
+                if(p.Package==Manusa.Package){hasEsat=true;saved.Insert(0,button);}
+                else saved.Add(button);
                 button.Tag=p.Package==Manusa.Package?Manusa.Title:p.Title;
             }
         }catch(IOException){}catch(UnauthorizedAccessException){}
@@ -155,56 +168,19 @@ partial class Setup {
             b.Text=b.Tag+" öffnen";
             b.AccessibleName=b.Text;
         }
-        FormClosed+=(s,e)=>StopReading();
         Go(Step.Home);
     }
+    bool PresetDownload {get{return esat && source.Text==Manusa.Latest;}}
     void ChooseApp(bool preset){
-        StopReading();
         esat=preset;
         source.Clear();address.Clear();draft=null;
         title.Text=preset?Manusa.Title:Bootstrap.Product;
         title.Modified=false;
-        var path=preset?Manusa.PreparedFile(Path.GetDirectoryName(typeof(Setup).Assembly.Location)):null;
-        if(path!=null){source.Text=path;Go(Step.Review);}
+        var path=preset?(prepared??Manusa.PreparedFile(Path.GetDirectoryName(typeof(Setup).Assembly.Location))):null;
+        if(preset){source.Text=path??Manusa.Latest;Go(Step.Review);}
         else Go(Step.Choose);
     }
-    void StopReading(){
-        try{if(speaker!=null)speaker.Speak("",3);}catch(Exception){}
-    }
-    string Instructions(){
-        if(notice.Text.Length>0)return notice.Text.Replace(" · ",". ");
-        string text=caption.Text+". "+prompt.Text;
-        if(step==Step.Home)return hasEsat?"Tippe auf Manusa e SAT öffnen.": "Für die Türsteuerung tippe auf Manusa e SAT. Für andere Apps tippe auf Andere App installieren.";
-        if(step==Step.Choose && esat)return "Für die Tür brauchst du eine Profi-Lizenz von Manusa. Wähle die Datei oder den Link von Manusa. Wenn du beides nicht hast, tippe auf Manusa kontaktieren.";
-        if(step==Step.Choose)return "Hast du eine Datei bekommen? Tippe auf den Ordner. Hast du einen Link bekommen? Tippe auf die Kette.";
-        if(step==Step.Link)text+=" Kopiere den Link. Tippe dann auf Link einfügen.";
-        if(step==Step.Review)text+=" Wenn du sicher bist, tippe auf App einrichten.";
-        if(step==Step.Ready)text+=" Tippe auf App öffnen.";
-        return text;
-    }
-    void SelectVoice(){
-        if(speaker!=null)return;
-        dynamic voice=Activator.CreateInstance(Type.GetTypeFromProgID("SAPI.SpVoice"));
-        dynamic voices=voice.GetVoices();
-        for(int i=0;i<voices.Count;i++){
-            dynamic item=voices.Item(i);
-            int language;
-            if(Int32.TryParse(((string)item.GetAttribute("Language")).Split(';')[0],
-                System.Globalization.NumberStyles.HexNumber,null,out language) && (language&1023)==7){
-                voice.Voice=item;speaker=voice;return;
-            }
-        }
-        throw new InvalidOperationException();
-    }
-    void ReadStep(){
-        try{
-            SelectVoice();
-            speaker.Rate=-1;
-            speaker.Speak(Instructions(),19); // asynchronous, replace previous speech, plain text
-        }catch(Exception){MessageBox.Show(this,Errors.Voice.Text,"Vorlesen");}
-    }
     void PickFile(){
-        StopReading();
         using(var f=new OpenFileDialog{Title="Wähle die Datei vom Hersteller",Filter="App-Datei (*.apk)|*.apk"})
             if(f.ShowDialog()==DialogResult.OK){
                 source.Text=f.FileName;
@@ -224,7 +200,6 @@ partial class Setup {
         notice.Text=text;Arrange();
     }
     void SwitchMode(bool easy){
-        StopReading();
         simple=easy;
         foreach(Control c in page.Controls)c.Visible=!easy;
         guide.Visible=easy;
@@ -238,14 +213,13 @@ partial class Setup {
         }
     }
     void Go(Step value){
-        StopReading();
         step=value;notice.Text="";
         if(value==Step.Home){
             esat=false;
             source.Clear();address.Clear();draft=null;
             title.Text=Bootstrap.Product;title.Modified=false;
-            caption.Text=saved.Count==0?"Welche App brauchst du?":"Deine Apps";
-            prompt.Text=saved.Count==0?"Für die Türen von Manusa wähle eSAT.":"Tippe auf die App, die du öffnen möchtest.";
+            caption.Text=saved.Count==0?"Robo-Lite":"Deine Apps";
+            prompt.Text=saved.Count==0?"Welche App möchtest du einrichten?":"Tippe auf die App, die du öffnen möchtest.";
         }else if(value==Step.Choose){
             caption.Text=esat?Manusa.Title:"Wo ist die App?";
             prompt.Text=esat?"Wähle die Datei oder den Link von Manusa.\nFür die Tür brauchst du eine Profi-Lizenz.":"Wähle die Datei oder den Link vom Hersteller.";
@@ -254,17 +228,27 @@ partial class Setup {
             prompt.Text="Füge hier den Link vom Hersteller ein.";
             next.Text="Weiter";
         }else if(value==Step.Review){
-            caption.Text=esat?"eSAT einrichten?":"App einrichten?";
-            prompt.Text=esat?"Verwende nur Dateien direkt von Manusa.":"Mach nur weiter, wenn du dem Absender vertraust.";
-            Uri u;
-            string file=source.Text.Trim().Trim('"');
-            if(Uri.TryCreate(file,UriKind.Absolute,out u) && u.Scheme=="https")chosen.Text=u.IdnHost;
-            else chosen.Text=File.Exists(file)?Path.GetFileName(file):"Bitte wähle eine Datei aus.";
-            next.Text=esat?"eSAT einrichten":"App einrichten";
+            if(PresetDownload){
+                caption.Text=Manusa.Title;
+                prompt.Text="Die App kommt von APKPure, einem Drittanbieter. Für die Tür brauchst du eine Profi-Lizenz von Manusa.";
+                next.Text="Von APKPure herunterladen";
+            }else{
+                caption.Text=esat?"eSAT einrichten?":"App einrichten?";
+                prompt.Text=esat?"Verwende nur Dateien direkt von Manusa.":"Mach nur weiter, wenn du dem Absender vertraust.";
+                Uri u;
+                string file=source.Text.Trim().Trim('"');
+                if(Uri.TryCreate(file,UriKind.Absolute,out u) && u.Scheme=="https")chosen.Text=u.IdnHost;
+                else chosen.Text=File.Exists(file)?Path.GetFileName(file):"Bitte wähle eine Datei aus.";
+                next.Text=esat?"eSAT einrichten":"App einrichten";
+            }
         }else if(value==Step.InvalidFile){
             caption.Text=Errors.InvalidApk.Label;
             prompt.Text=Errors.InvalidApk.Summary+"\n"+Errors.InvalidApk.Action;
             next.Text="Andere Datei wählen";
+        }else if(value==Step.Confirm){
+            caption.Text="eSAT jetzt installieren?";
+            prompt.Text="Der Download von APKPure stimmt mit der getesteten Version 1.9.7 überein.";
+            next.Text="Installieren";
         }else if(value==Step.Wait){
             caption.Text="Bitte warten";prompt.Text="Die App wird eingerichtet …";next.Text="Abbrechen";
         }else{
@@ -281,11 +265,14 @@ partial class Setup {
         bool choose=step==Step.Choose,home=step==Step.Home,link=step==Step.Link,waiting=step==Step.Wait;
         bool stack=w<415;
         guide.Width=Px(width);
-        back.Visible=!waiting && step!=Step.Ready && !home;
-        listen.Enabled=true;
-        Box(back,x,y,112,46);Box(listen,x+w-130,y,130,46);y+=60;
+        bool confirm=step==Step.Confirm;
+        bool canBack=!waiting && !confirm && step!=Step.Ready && !home;
+        back.Visible=canBack;
+        if(canBack){Box(back,x,y,112,46);y+=54;}
         int h=Lines(caption,w,44);Box(caption,x,y,w,h);y+=h+4;
         h=Lines(prompt,w,30);Box(prompt,x,y,w,h);y+=h+22;
+        meter.Visible=waiting;
+        if(waiting){Box(meter,x,y,w,12);y+=36;}
         manusa.Visible=home && !hasEsat;
         if(home && !hasEsat){Box(manusa,x,y,w,70);y+=82;}
         fileChoice.Visible=linkChoice.Visible=choose;
@@ -301,8 +288,10 @@ partial class Setup {
         if(link){
             Box(addressBox,x,y,w,52);y+=62;Box(paste,x,y,w,50);y+=60;
         }
-        chosen.Visible=step==Step.Review || step==Step.Ready;
-        if(step==Step.Review || step==Step.Ready){Box(chosen,x,y,w,56);y+=72;}
+        bool download=step==Step.Review && PresetDownload;
+        bool showFile=(step==Step.Review && !download) || step==Step.Ready;
+        chosen.Visible=showFile;
+        if(showFile){Box(chosen,x,y,w,56);y+=72;}
         foreach(var b in saved){
             b.Visible=home;
             if(home){Box(b,x,y,w,66);y+=10+66;}
@@ -311,11 +300,15 @@ partial class Setup {
         if(home){Box(another,x,y,w,56);y+=56;}
         notice.Visible=notice.Text.Length>0;
         if(notice.Text.Length>0){h=Lines(notice,w,26);Box(notice,x,y+6,w,h);y+=h+16;}
-        bool action=link || step==Step.InvalidFile || step==Step.Review || step==Step.Ready || (waiting && cancellation!=null);
+        bool action=confirm || link || step==Step.InvalidFile || step==Step.Review || step==Step.Ready || (waiting && cancellation!=null);
         next.Visible=action;
         if(action){Box(next,x,y,w,62);y+=62;}
-        more.Visible=!waiting;
-        if(!waiting){Box(more,(width-186)/2,y+14,186,48);y+=62;}
+        ownFile.Visible=download;
+        if(download){Box(ownFile,x,y+10,w,52);y+=62;}
+        decline.Visible=confirm;
+        if(confirm){Box(decline,x,y+10,w,52);y+=62;}
+        more.Visible=!waiting && !confirm;
+        if(!waiting && !confirm){Box(more,(width-186)/2,y+14,186,48);y+=62;}
         guide.Height=Px(y+16);
         return y+16;
     }

@@ -38,6 +38,23 @@ class ErrorsTest {
             Throws(71,()=>UpdateProfile.From("https://play.google.com/store/apps/details?id=com.v2msoft.esat2019").Validate());
             if(!AppTitle.Valid(Manusa.Title) || AppTitle.Valid("..") || AppTitle.Valid("Name."))
                 throw new Exception("Invalid shortcut title");
+            var first=Manusa.FirstDownload();
+            if(!first.Pure || first.Check || !first.NeedsConfirmation)throw new Exception("Opt-in required");
+            if(!Transfer.Matches("bytes 5-9/10",5,10,5) ||
+                Transfer.Matches("bytes 4-9/10",5,10,6) || Transfer.Matches("bytes 5-9/11",5,10,5) ||
+                Transfer.Matches("bytes 5-9/10",5,10,4) || Transfer.Matches(null,5,10,5))
+                throw new Exception("Resume validation");
+            string eta=null;
+            WorkProgress.Transfer((msg,value)=>{if(value==50)eta=msg;},"Test",5000000,10000000,0,3000);
+            if(eta==null || !eta.Contains("Noch ca. 3 Sek."))throw new Exception("Download time");
+            var owned=Path.Combine(local,"owned");
+            var files=Directory.CreateDirectory(Path.Combine(owned,"Android","emulator"));
+            File.WriteAllText(Path.Combine(files.FullName,"test"),"managed");
+            var keep=Path.Combine(owned,"personal.apk");
+            File.WriteAllText(keep,"personal");
+            Removal.Data(owned,"RoboLite");
+            if(Directory.Exists(files.FullName) || !File.Exists(keep))throw new Exception("Cleanup scope");
+            checks+=4;
             var pure=new UpdateProfile{Package=Manusa.Package,Url=Manusa.Latest,Code=1090700,Automatic=true};
             if(!pure.Pure || !pure.NeedsConfirmation || pure.Validate().Host!="d.apkpure.net" ||
                 pure.CacheTag!=Manusa.Tag197)throw new Exception("APKPure defaults");

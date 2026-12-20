@@ -1,22 +1,28 @@
 # Robo-Lite
 
-Windows-Launcher für einzelne Android-Apps mit deutscher Einrichtung, Vorlesefunktion und optionalen APK-Updates. Bei der Einrichtung entstehen Verknüpfungen auf dem Desktop und im Startmenü. Die Android-App läuft in einem eigenen Fenster.
+Windows-Launcher für einzelne Android-Apps mit deutscher Einrichtung und optionalen APK-Updates. Bei der Einrichtung entstehen Verknüpfungen auf dem Desktop und im Startmenü. Die Android-App läuft in einem eigenen Fenster.
 
 **[Fehlernummer nachschlagen](FEHLER.md)** · [Einrichtung und Updates](Updates.md) · [Fehler als JSON](errors.json)
 
+## Installation und Entfernung
+
+[Lade RoboLiteSetup.exe herunter](https://github.com/MaximilianMauroner/robo-lite/releases/latest/download/RoboLiteSetup.exe) und wähle **Installieren**. Du findest Robo-Lite danach im Startmenü. Die Installation gilt für das aktuelle Windows-Konto. Die Android-Komponenten werden erst bei Bedarf geladen.
+
+Unter **Windows → Einstellungen → Apps → Installierte Apps → Robo-Lite → Deinstallieren** kannst du das Programm und seine Verknüpfungen entfernen. Aktiviere **Auch Android, Apps und App-Daten löschen**, wenn du die lokalen Android-Profile, Apps, Anmeldungen und Update-Einstellungen dauerhaft löschen möchtest. Schließe vorher alle App-Fenster. Externe Android-Geräte, eigene APKs, der heruntergeladene Installer und Windows-Funktionen wie die Hypervisor-Plattform bleiben erhalten.
+
 ## Manusa eSAT 2.0
 
-Wähle **Manusa eSAT 2.0** für die Service-App oder **Andere App installieren** für die freie Auswahl. Eine vom Hersteller bezogene Einzel-APK kannst du als `Manusa-eSAT.apk` neben `RoboLiteSetup.exe` legen. Nach der Installation startet die Desktop-Verknüpfung die App direkt. eSAT bleibt im Hochformat und wird an die Fenstergröße angepasst. Im Querformat bleiben seitliche Ränder.
+Wähle **Manusa eSAT 2.0 einrichten**. Über **Von APKPure herunterladen** beziehst du eSAT vom Drittanbieter. Die Installation erfordert deine Bestätigung. Beim ersten Download muss die Datei mit der getesteten Version 1.9.7-PROD übereinstimmen. Das ist kein unabhängiger Herkunftsnachweis. Bei Fehler 74 verwende eine eigene Datei von Manusa. Für andere Apps wähle **Andere App installieren**. Eine vom Hersteller bezogene Einzel-APK kannst du als `Manusa-eSAT.apk` neben `RoboLiteSetup.exe` legen. Nach der Installation startet die Desktop-Verknüpfung die App direkt. eSAT bleibt im Hochformat und wird an die Fenstergröße angepasst. Im Querformat bleiben seitliche Ränder.
 
 Robo-Lite prüft bei der eSAT-Auswahl die Paket-ID `com.v2msoft.esat2019`. Das schützt vor Verwechslungen mit Doorwifi. Die ID allein beweist die Echtheit der Datei nicht. Im Repository ist keine Manusa-APK enthalten. Laut [Manusa bei Google Play](https://play.google.com/store/apps/details?id=com.v2msoft.esat2019&hl=de) ist eine professionelle Lizenz für den Türzugriff nötig. Fragen zu APK und Lizenz beantwortet [Manusa](https://www.manusa.com/de/kontakt).
 
-Unter **Einstellungen → Updates …** kannst du für die installierte eSAT-App [bei APKPure nach Updates suchen](Updates.md). Die Hintergrundsuche ist für lokale Installationen standardmäßig aus. Vor der Installation eines APKPure-Updates fragt Robo-Lite immer nach.
+Unter **Einstellungen → Updates …** kannst du für die installierte eSAT-App [bei APKPure nach Updates suchen](Updates.md). Die Hintergrundsuche ist beim eSAT-Knopf standardmäßig aus. Vor der Installation eines APKPure-Updates fragt Robo-Lite immer nach.
 
 ## Hilfe am Telefon
 
 Frage nach der Nummer und dem letzten Schritt. Für [Fehler 57](FEHLER.md#fehler-57) lautet die Meldung „Die App-Datei funktioniert nicht.“ Eine mögliche Ursache ist, dass der Download eine Webseite statt einer APK geliefert hat. Bitte den Nutzer, eine andere Datei vom Hersteller auszuwählen.
 
-Die Nummern gelten für den Launcher. Die Meldungen der Android-App und der Türsteuerung haben eigene Bedeutungen. Die deutsche Vorlesefunktion der einfachen Einrichtung benötigt eine lokal installierte deutsche Windows-Stimme.
+Die Nummern gelten für den Launcher. Die Meldungen der Android-App und der Türsteuerung haben eigene Bedeutungen.
 
 ### Nummer aus einem anderen Programm abrufen
 
@@ -37,7 +43,7 @@ Auf einem Windows-x64-PC mit .NET Framework 4.8 startet dieser Befehl im Projekt
 .\build.cmd test
 ```
 
-Das erzeugt `RoboLiteSetup.exe` und führt die lokalen Fehlertests aus. Alternativ kann Mono mit `./build.sh` das Windows-Programm kompilieren. Das Programm benötigt bei der ersten Einrichtung Internet für fehlende Komponenten. Es werden keine APKs, Android-Systemabbilder oder SDK-Binärdateien mitgeliefert.
+Das erzeugt `RoboLite.exe` und führt die lokalen Tests aus. Für den Installer `RoboLiteSetup.exe` benötigst du zusätzlich NSIS 3 mit `makensis.exe` im Suchpfad. Starte dann `build.cmd release`. Alternativ baut `./build.sh release` mit Mono und NSIS. Das Programm benötigt bei der ersten Einrichtung Internet für fehlende Komponenten. Es werden keine APKs, Android-Systemabbilder oder SDK-Binärdateien mitgeliefert.
 
 ## Laufzeit und Grenzen
 
