@@ -450,6 +450,14 @@ partial class Setup : AdaptiveForm {
         }catch(Exception ex){Show();Error(ex);}
     }
     [STAThread] static void Main(string[] args){
+        if(args.Length==1 && args[0]=="--refresh-size"){InstalledSize.Refresh();return;}
+        if(args.Length==1 && (args[0]=="--remove" || args[0]=="--remove-data")){
+            Environment.ExitCode=Removal.Run(args[0]=="--remove-data");
+            return;
+        }
+        try{Run(args);}finally{InstalledSize.Refresh();}
+    }
+    static void Run(string[] args){
         Thread.CurrentThread.CurrentUICulture=new System.Globalization.CultureInfo("de-AT");
         ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -460,10 +468,6 @@ partial class Setup : AdaptiveForm {
         if((args.Length==3 || args.Length==4) && args[0]=="--open"){
             string name=args.Length==4?args[3]:Bootstrap.Product;
             AppWindow.RunShortcut(args[1],args[2],name);
-            return;
-        }
-        if(args.Length==1 && (args[0]=="--remove" || args[0]=="--remove-data")){
-            Environment.ExitCode=Removal.Run(args[0]=="--remove-data");
             return;
         }
         string companion=args.Length==2 && args[0]=="--setup" && Path.GetFileName(args[1])==Manusa.FileName && File.Exists(args[1])?args[1]:null;

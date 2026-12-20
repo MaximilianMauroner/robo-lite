@@ -189,6 +189,7 @@ sealed class AndroidSession : IDisposable {
         // Bind installation to the package that was reviewed, including for eSAT.
         string result=Adb("-s "+serial+" install -r --pkg "+package+" \""+apk+"\"",180000);
         if(!result.Contains("Success"))throw Errors.Android(result).Fail();
+        InstalledSize.Refresh();
     }
     public long Version(string package){
         if(!Regex.IsMatch(package,@"\A[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+\z"))
@@ -210,6 +211,7 @@ sealed class AndroidSession : IDisposable {
             if(result.Contains("INSTALL_"))throw Errors.Android(result).Fail();
             if(!result.Contains("Success") || Version(package)!=apk.Code)
                 throw Errors.UpdateFailed.Fail();
+            InstalledSize.Refresh();
         }
     }
     void Stop(bool save){

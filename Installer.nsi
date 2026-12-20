@@ -5,13 +5,13 @@ RequestExecutionLevel user
 !include "x64.nsh"
 !include "Sections.nsh"
 !include "FileFunc.nsh"
-!define VERSION "0.0.3"
+!define VERSION "0.0.4"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\RoboLite"
 Name "Robo-Lite"
 OutFile "RoboLiteSetup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Robo-Lite"
 BrandingText "Robo-Lite ${VERSION}"
-VIProductVersion "0.0.3.0"
+VIProductVersion "0.0.4.0"
 VIAddVersionKey "ProductName" "Robo-Lite"
 VIAddVersionKey "FileDescription" "Robo-Lite installieren"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -65,6 +65,7 @@ Section "Robo-Lite"
   WriteRegStr HKCU "${KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+  ExecWait '"$INSTDIR\RoboLite.exe" --refresh-size'
 SectionEnd
 
 Function un.onInit

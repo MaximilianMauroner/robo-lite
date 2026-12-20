@@ -8,6 +8,8 @@ Windows-Launcher für einzelne Android-Apps mit deutscher Einrichtung und option
 
 [Lade RoboLiteSetup.exe herunter](https://github.com/MaximilianMauroner/robo-lite/releases/latest/download/RoboLiteSetup.exe) und wähle **Installieren**. Du findest Robo-Lite danach im Startmenü. Die Installation gilt für das aktuelle Windows-Konto. Die Android-Komponenten werden erst bei Bedarf geladen.
 
+Unter **Windows → Einstellungen → Apps → Installierte Apps** zeigt Robo-Lite ab Version 0.0.4 den geschätzten Gesamtbedarf für Programm, eigene Android-Laufzeit, installierte Apps, App-Daten und gespeicherte Android-Sitzungen. Die Größe wird bei der Einrichtung und beim Beenden neu berechnet. Öffne die Windows-Einstellungen erneut, falls dort noch der alte Wert steht. Bei der Deinstallation wird der gesamte Platz nur frei, wenn du auch die Daten löschst.
+
 Unter **Windows → Einstellungen → Apps → Installierte Apps → Robo-Lite → Deinstallieren** kannst du das Programm und seine Verknüpfungen entfernen. Aktiviere **Auch Android, Apps und App-Daten löschen**, wenn du die lokalen Android-Profile, Apps, Anmeldungen und Update-Einstellungen dauerhaft löschen möchtest. Schließe vorher alle App-Fenster. Externe Android-Geräte, eigene APKs, der heruntergeladene Installer und Windows-Funktionen wie die Hypervisor-Plattform bleiben erhalten.
 
 ## Manusa eSAT 2.0

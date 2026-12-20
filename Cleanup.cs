@@ -124,3 +124,50 @@ static class Removal {
         }catch(Exception){return 1;}
     }
 }
+
+// Windows Settings reads EstimatedSize as a DWORD in KiB. Android packages
+// live inside the AVD disks, so count those files once, including snapshots.
+static class InstalledSize {
+    const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\RoboLite";
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,SetLastError=true)]
+    static extern uint GetCompressedFileSize(string path,out uint high);
+
+    static long Bytes(DirectoryInfo dir){
+        long sum=0;
+        try{
+            if(!dir.Exists || (dir.Attributes&FileAttributes.ReparsePoint)!=0)return 0;
+            foreach(var entry in dir.EnumerateFileSystemInfos()){
+                var flags=entry.Attributes;
+                if((flags&FileAttributes.ReparsePoint)!=0)continue;
+                var child=entry as DirectoryInfo;
+                if(child!=null){sum+=Bytes(child);continue;}
+                // Sparse virtual disks can reserve many GB without using them.
+                if((flags&(FileAttributes.SparseFile|FileAttributes.Compressed))!=0){
+                    uint high;
+                    uint low=GetCompressedFileSize(entry.FullName,out high);
+                    if(low==uint.MaxValue && System.Runtime.InteropServices.Marshal.GetLastWin32Error()!=0)
+                        throw new IOException("Dateigröße nicht verfügbar.");
+                    sum+=((long)high<<32)|low;
+                }else sum+=((FileInfo)entry).Length;
+            }
+        }catch(DirectoryNotFoundException){}
+        return sum;
+    }
+
+    internal static int KiB(string program,string data){
+        long bytes=Bytes(new DirectoryInfo(program))+Bytes(new DirectoryInfo(data));
+        return unchecked((int)Math.Min(uint.MaxValue,(bytes+1023)/1024));
+    }
+
+    internal static void Refresh(){
+        if(!Removal.IsInstalled)return;
+        try{
+            string program=Path.GetDirectoryName(Removal.Installed);
+            using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key,true)){
+                if(key==null || !String.Equals(key.GetValue("InstallLocation") as string,program,StringComparison.OrdinalIgnoreCase))return;
+                key.SetValue("EstimatedSize",KiB(program,Bootstrap.Folder),Microsoft.Win32.RegistryValueKind.DWord);
+            }
+        }catch(Exception){ /* Keep the last estimate if a file is busy or Windows denies access. */ }
+    }
+}

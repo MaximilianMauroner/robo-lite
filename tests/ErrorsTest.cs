@@ -21,6 +21,18 @@ class ErrorsTest {
         var local=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(local);
         try{
+            var program=Directory.CreateDirectory(Path.Combine(local,"Programs")).FullName;
+            var data=Path.Combine(local,"SizeTest");
+            File.WriteAllBytes(Path.Combine(program,"RoboLite.exe"),new byte[1025]);
+            if(InstalledSize.KiB(program,data)!=2)throw new Exception("Initial size");
+            var avd=Directory.CreateDirectory(Path.Combine(data,"Android","avd","demo.avd")).FullName;
+            var disk=Path.Combine(avd,"userdata.img");
+            File.WriteAllBytes(disk,new byte[4095]);
+            File.WriteAllBytes(Path.Combine(local,"external.apk"),new byte[2048]);
+            if(InstalledSize.KiB(program,data)!=5)throw new Exception("Profile size");
+            File.Delete(disk);
+            if(InstalledSize.KiB(program,data)!=2)throw new Exception("Removed data");
+            checks+=3;
             if(Manusa.PreparedFile(local)!=null)throw new Exception("Unexpected APK");
             string staged=Path.Combine(local,"Manusa-eSAT.apk");
             File.WriteAllText(staged,"not a real APK");
