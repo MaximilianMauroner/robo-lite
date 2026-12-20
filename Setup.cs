@@ -26,6 +26,7 @@ partial class Setup : AdaptiveForm {
     readonly Button updates=new Button();
     AndroidSession installed;
     bool working,invalidFile;
+    AppWindow launching;
     readonly WorkProgress work;
     CancellationTokenSource cancellation;
     readonly Button cancelDownload=new Button();
@@ -156,6 +157,11 @@ partial class Setup : AdaptiveForm {
         if(area.Width>=Px(1060) && area.Width>area.Height)Adapt(640,420,820,LayoutSetup);
         else Adapt(540,436,820,LayoutSetup);
         FormClosing+=(s,e)=>{
+            if(launching!=null){
+                e.Cancel=true;
+                if(!launching.Closing)launching.Cancel();
+                Hide();return;
+            }
             if(decision!=null)decision.TrySetResult(false);
             if(working){e.Cancel=true;if(cancellation!=null)cancellation.Cancel();}
         };
@@ -416,15 +422,24 @@ partial class Setup : AdaptiveForm {
             shortcut.WorkingDirectory=Path.GetDirectoryName(player);
             shortcut.Description=package+" auf "+target+" öffnen";
             shortcut.Save();
+            Taskbar.Shortcut(link,target,package);
             if(!File.Exists(link))throw Errors.Shortcut.Fail();
         }
     }
-    void OpenWindow(string target,string id,string name,AndroidSession session){
-        var app=new AppWindow(target,id,name,session);
+    async void OpenWindow(string target,string id,string name,AndroidSession session){
+        if(launching!=null)return;
+        if(!simple)SwitchMode(true);
         installed=null;
-        app.FormClosed+=(s,e)=>Close();
-        Hide();
-        app.Show();
+        launching=new AppWindow(target,id,name,session,this,(heading,message,percent)=>{
+            caption.Text=name;
+            prompt.Text=heading+"\n"+message;
+            meter.Style=percent<0?ProgressBarStyle.Marquee:ProgressBarStyle.Continuous;
+            if(percent>=0)meter.Value=percent;
+            Arrange();
+        });
+        Go(Step.Wait);
+        try{await launching.Open();}
+        finally{launching=null;Close();}
     }
     void Finish(){
         try{
@@ -443,7 +458,7 @@ partial class Setup : AdaptiveForm {
         Application.EnableVisualStyles();
         if((args.Length==3 || args.Length==4) && args[0]=="--open"){
             string name=args.Length==4?args[3]:Bootstrap.Product;
-            if(!AppWindow.FocusExisting(name))Application.Run(new AppWindow(args[1],args[2],name));
+            AppWindow.RunShortcut(args[1],args[2],name);
             return;
         }
         if(args.Length==1 && (args[0]=="--remove" || args[0]=="--remove-data")){

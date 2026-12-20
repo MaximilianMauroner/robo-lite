@@ -146,8 +146,9 @@ partial class Setup {
                     Go(package==null?Step.Review:Step.Ready);
                     if(package==null)Tell(status.Text);
                 }
-            }else if(step==Step.Wait && cancellation!=null)CancelTransfer();
-            else if(step==Step.Ready){Finish();if(Visible)Tell(status.Text);}
+            }else if(step==Step.Wait && launching!=null)Close();
+            else if(step==Step.Wait && cancellation!=null)CancelTransfer();
+            else if(step==Step.Ready){Finish();if(launching==null && Visible)Tell(status.Text);}
         };
         try{
             foreach(var p in UpdateProfile.Profiles()){
@@ -300,7 +301,12 @@ partial class Setup {
         if(home){Box(another,x,y,w,56);y+=56;}
         notice.Visible=notice.Text.Length>0;
         if(notice.Text.Length>0){h=Lines(notice,w,26);Box(notice,x,y+6,w,h);y+=h+16;}
-        bool action=confirm || link || step==Step.InvalidFile || step==Step.Review || step==Step.Ready || (waiting && cancellation!=null);
+        if(waiting && launching!=null){
+            next.Text=launching.Closing?"Ausblenden":"Start abbrechen";
+            next.AccessibleName=next.Text;
+            next.BackColor=pale;next.ForeColor=teal;
+        }
+        bool action=confirm || link || step==Step.InvalidFile || step==Step.Review || step==Step.Ready || (waiting && (launching!=null || cancellation!=null));
         next.Visible=action;
         if(action){Box(next,x,y,w,62);y+=62;}
         ownFile.Visible=download;

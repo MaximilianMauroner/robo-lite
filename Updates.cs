@@ -176,8 +176,12 @@ sealed class UpdateCheck : IDisposable {
         }
         using(var job=new UpdateCheck(profile))
         using(var stop=CancellationTokenSource.CreateLinkedTokenSource(cancel)){
-            var search=Task.Run(()=>{
-                try{job.Search(stop.Token);return true;}
+            var search=Task.Run(async ()=>{
+                try{
+                    // Avoid competing with eSAT's cold start for CPU, disk and network.
+                    if(package==Manusa.Package)await Task.Delay(8000,stop.Token);
+                    job.Search(stop.Token);return true;
+                }
                 catch(Exception ex){Debug.WriteLine(ex.Message);return false;}
             });
             Exception failure=null;

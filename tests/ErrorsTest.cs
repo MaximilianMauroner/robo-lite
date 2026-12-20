@@ -32,6 +32,28 @@ class ErrorsTest {
                !AppWindow.Display(landscape,96,"org.example.demo").Contains(" --flex-display"))
                 throw new Exception("Display orientation");
             checks+=3;
+            var surface=new System.Drawing.Rectangle(0,0,2736,1824);
+            if(AppWindow.Display(surface,192,Manusa.Package)!=" --new-display=960x1280/268")
+                throw new Exception("Surface virtual display budget");
+            string taskbarId=Taskbar.Id("RoboLite_API34",Manusa.Package);
+            if(taskbarId.Length>128 || taskbarId!=Taskbar.Id("RoboLite_API34",Manusa.Package) ||
+                taskbarId==Taskbar.Id("RoboLite_Google34",Manusa.Package) || taskbarId==Taskbar.Id("RoboLite_API34","com.other"))
+                throw new Exception("Taskbar grouping");
+            string removed="I/wm_task_removed(  508): [9,9,3,removeChild, last child = ActivityRecord{5df49db u0 com.v2msoft.esat2019/.ui.activities.LoginActivity t-1 f}} in Task{c1def9a #9 type=standard A=10141:com.v2msoft.esat2019}]";
+            if(AppLifetime.RemovedDisplay(removed,Manusa.Package)!=3 ||
+                AppLifetime.RemovedDisplay(removed,"com.v2msoft.esat")!=-1 ||
+                AppLifetime.RemovedDisplay(removed.Replace("9,9,3","9,9,0"),Manusa.Package)!=-1 ||
+                AppLifetime.RemovedDisplay(removed.Replace("wm_task_removed","wm_finish_activity"),Manusa.Package)!=-1)
+                throw new Exception("Unrelated task removed");
+            const string empty="ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)\r\nDisplay #3 (activities from top to bottom):\r\n";
+            const string other="Display #0 (activities from top to bottom):\r\n  * Task{home}";
+            if(!AppLifetime.Empty(empty+other,3) ||
+                !AppLifetime.Empty(empty+"  topDisplayFocusedRootTask=Task{home}",3) ||
+                AppLifetime.Empty(empty+"  * Task{permission}\n"+other,3) ||
+                AppLifetime.Empty(empty+"  * Hist  #0: ActivityRecord{paused}\n"+other,3) ||
+                AppLifetime.Empty(empty+other,2) || AppLifetime.Empty(empty,3) || AppLifetime.Empty("",3))
+                throw new Exception("Empty display validation");
+            checks+=4;
             Manusa.CheckPackage("com.v2msoft.esat2019");
             Throws(70,()=>Manusa.CheckPackage("com.v2msoft.selector_android"));
             Throws(70,()=>Manusa.CheckPackage("com.v2msoft.esat2019.other"));

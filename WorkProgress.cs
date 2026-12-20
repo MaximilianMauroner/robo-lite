@@ -20,7 +20,7 @@ sealed class WorkProgress : IDisposable {
     internal static string Duration(long seconds){
         return seconds<60?seconds+" Sek.":(seconds/60)+" Min. "+(seconds%60)+" Sek.";
     }
-    public void Begin(int number,int total,string task,string key=null,string example=null){
+    public void Begin(int number,int total,string task,string key=null,string example=null,string caption=null){
         timing=key==null?null:Path.Combine(Bootstrap.Folder,key+".seconds");
         reference=example;
         if(timing!=null){
@@ -31,7 +31,7 @@ sealed class WorkProgress : IDisposable {
             }catch(IOException){}catch(UnauthorizedAccessException){}
         }
         generation++;
-        heading="Schritt "+number+" von "+total;
+        heading=caption??("Schritt "+number+" von "+total);
         Show(task,-1);
     }
     public void Complete(){

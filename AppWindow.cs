@@ -9,43 +9,39 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-sealed class AppWindow : Form {
+sealed class AppWindow {
     readonly string target,package,title;
     AndroidSession session;
     readonly CancellationTokenSource cancel=new CancellationTokenSource();
-    readonly Label state=new Label();
-    bool finished;
+    readonly Form owner;
     readonly WorkProgress work;
+    IntPtr mirror;
+    bool endedInAndroid;
+    public bool Closing {get;private set;}
 
-    public AppWindow(string device,string id,string name,AndroidSession installed=null){
-        target=device; package=id; title=name; session=installed;
-        Icon=Icon.ExtractAssociatedIcon(typeof(AppWindow).Assembly.Location);
-        Text=name;
-        AutoScaleDimensions=new SizeF(96,96);
-        AutoScaleMode=AutoScaleMode.Dpi;
-        Font=new Font("Segoe UI",10.5f);
-        StartPosition=FormStartPosition.CenterScreen;
-        FormBorderStyle=FormBorderStyle.FixedSingle;
-        MaximizeBox=false;
-        ClientSize=new Size(398,152);
-        BackColor=Color.White;
-        ForeColor=Color.FromArgb(18,43,64);
-        Controls.Add(new PictureBox{Image=Icon.ToBitmap(),Location=new Point(24,28),Size=new Size(36,36),SizeMode=PictureBoxSizeMode.CenterImage});
-        Controls.Add(new Label{Text=name,AutoEllipsis=true,Font=new Font("Segoe UI",13,FontStyle.Bold),Location=new Point(76,17),Size=new Size(298,30)});
-        state.SetBounds(77,51,305,72);
-        state.Text="App wird geöffnet …";
-        Controls.Add(state);
-        var meter=new ProgressBar{Style=ProgressBarStyle.Marquee,MarqueeAnimationSpeed=28,Location=new Point(24,126),Size=new Size(350,8)};
-        Controls.Add(meter);
-        work=new WorkProgress((heading,message,percent)=>{
-            state.Text=heading+"\n"+message;
-            meter.Style=percent<0?ProgressBarStyle.Marquee:ProgressBarStyle.Continuous;
-            if(percent>=0)meter.Value=percent;
-        });
-        FormClosed+=(s,e)=>work.Dispose();
-        Shown+=async(s,e)=>await Open();
-        FormClosing+=(s,e)=>{if(!finished){e.Cancel=true;work.Stop();state.Text="Wird beendet …";cancel.Cancel();}};
+    public AppWindow(string device,string id,string name,AndroidSession installed=null,
+                     Form owner=null,Action<string,string,int> progress=null){
+        target=device;package=id;title=name;session=installed;
+        this.owner=owner;
+        work=new WorkProgress(progress??delegate{});
     }
+    public void Cancel(){cancel.Cancel();work.Stop();}
+
+    // Shortcuts need a message loop for async callbacks, not another window.
+    public static void RunShortcut(string target,string package,string name){
+        if(FocusExisting(name))return;
+        using(var context=new ApplicationContext()){
+            EventHandler start=null;
+            start=async(s,e)=>{
+                Application.Idle-=start;
+                try{await new AppWindow(target,package,name).Open();}
+                finally{context.ExitThread();}
+            };
+            Application.Idle+=start;
+            Application.Run(context);
+        }
+    }
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window,int command);
@@ -57,7 +53,8 @@ sealed class AppWindow : Form {
         var handle=process.MainWindowHandle;
         // An isolated Windows test desktop has no visible parent. Check the
         // mirror's own WS_VISIBLE flag without accepting a hidden SDL helper.
-        if(handle!=IntPtr.Zero || Environment.UserInteractive)return handle;
+        if(handle!=IntPtr.Zero)return process.MainWindowTitle==expected?handle:IntPtr.Zero;
+        if(Environment.UserInteractive)return IntPtr.Zero;
         foreach(ProcessThread thread in process.Threads){
             EnumThreadWindows(thread.Id,(h,data)=>{
                 if((GetWindowLong(h,-16)&0x10000000)==0)return true;
@@ -75,8 +72,8 @@ sealed class AppWindow : Form {
         foreach(var process in Process.GetProcessesByName("scrcpy")){
             using(process){
                 try{
-                    if(process.MainWindowTitle!=name || !String.Equals(process.MainModule.FileName,Bootstrap.WindowExe,StringComparison.OrdinalIgnoreCase))continue;
-                    var handle=process.MainWindowHandle;
+                    if(!String.Equals(process.MainModule.FileName,Bootstrap.WindowExe,StringComparison.OrdinalIgnoreCase))continue;
+                    var handle=AppHandle(process,name);
                     if(handle==IntPtr.Zero)continue;
                     if(IsIconic(handle))ShowWindowAsync(handle,9);
                     SetForegroundWindow(handle);
@@ -86,15 +83,16 @@ sealed class AppWindow : Form {
         }
         return false;
     }
-    async Task Open(){
+    public async Task Open(){
         try{
             if(!Regex.IsMatch(package,@"\A[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+\z") ||
                !AppTitle.Valid(title))
                 throw Errors.Shortcut.Fail();
+            Taskbar.RefreshLinks(target,package,title);
             work.Begin(1,3,"App-Fenster vorbereiten …");
             var progress=work.Reporter(cancel.Token);
             await Task.Run(()=>{
-                if(session==null)session=new AndroidSession(target,cancel.Token);
+                if(session==null)session=new AndroidSession(target,cancel.Token,progress);
                 Bootstrap.PrepareWindow(progress,cancel.Token);
             });
             cancel.Token.ThrowIfCancellationRequested();
@@ -108,9 +106,18 @@ sealed class AppWindow : Form {
         }catch(Exception ex){
             if(!cancel.IsCancellationRequested)MessageBox.Show(Errors.Describe(ex).Text,title,MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
-        Hide();
-        if(session!=null)await Task.Run(()=>session.Dispose());
-        cancel.Dispose();finished=true;Close();
+        Closing=true;
+        if(session!=null){
+            bool saving=session.OwnsEmulator;
+            if(saving){
+                work.Stop();
+                work.Begin(1,1,"Android für den nächsten Start speichern","AndroidStop","Mit × kannst du das Fenster ausblenden.","App wird geschlossen");
+                if(endedInAndroid && owner!=null && !cancel.IsCancellationRequested)owner.Show();
+            }
+            await Task.Run(()=>session.Dispose());
+            if(saving)work.Complete();
+        }
+        work.Dispose();cancel.Dispose();
     }
     Task RunWithUpdates(){
         return UpdateCheck.Run(target,package,session,cancel.Token,
@@ -128,18 +135,30 @@ sealed class AppWindow : Form {
         // eSAT forces portrait. Flex resize otherwise triggers repeated rotations
         // when the Windows work area is landscape. Scale the fixed canvas instead.
         bool portrait=id==Manusa.Package;
-        if(portrait)width=Math.Max(240,Math.Min(width,height*3/4/8*8));
+        if(portrait){
+            // Bound the virtual Android display itself, not just the encoded
+            // stream. Scale DPI with it to keep Surface touch targets usable.
+            if(height>1280){
+                density=Math.Max(160,(int)Math.Round(density*1280d/height));
+                width=(int)(width*1280d/height)/8*8;
+                height=1280;
+            }
+            width=Math.Max(240,Math.Min(width,height*3/4/8*8));
+        }
         return " --new-display="+width+"x"+height+"/"+density+(portrait?"":" --flex-display");
     }
     async Task ShowApp(bool silent,bool software){
         string iconDir=Path.Combine(Bootstrap.Root,"Fenstersymbol");
         Directory.CreateDirectory(iconDir);
-        using(var bitmap=Icon.ToBitmap())bitmap.Save(Path.Combine(iconDir,"scrcpy.png"),System.Drawing.Imaging.ImageFormat.Png);
+        using(var icon=Icon.ExtractAssociatedIcon(typeof(AppWindow).Assembly.Location))
+        using(var bitmap=icon.ToBitmap())bitmap.Save(Path.Combine(iconDir,"scrcpy.png"),System.Drawing.Imaging.ImageFormat.Png);
         string display;
-        using(var g=CreateGraphics())display=Display(Screen.FromControl(this).WorkingArea,g.DpiX,package);
+        var screen=owner==null?Screen.FromPoint(Cursor.Position):Screen.FromControl(owner);
+        using(var g=Graphics.FromHwnd(owner==null?IntPtr.Zero:owner.Handle))display=Display(screen.WorkingArea,g.DpiX,package);
+        var ui=SynchronizationContext.Current;
         string args="--serial="+session.Serial+display+
             (silent?" --no-audio":"")+(software?" --hwdec=disabled --render-driver=software":"")+
-            " --render-fit=letterbox --max-size=1600 --max-fps=30 --no-vd-system-decorations"+
+            " --render-fit=letterbox --max-size=1600 --max-fps="+(package==Manusa.Package?"24":"30")+" --no-vd-system-decorations"+
             " --display-ime-policy=local --no-clipboard-autosync --keep-active"+
             " --window-title=\""+title+"\" --start-app="+package;
         var start=new ProcessStartInfo(Bootstrap.WindowExe,args){
@@ -156,8 +175,11 @@ sealed class AppWindow : Form {
                 if(!visible){
                     window.Refresh();
                     var handle=AppHandle(window,title);
-                    if(handle!=IntPtr.Zero){
-                        work.Complete();Hide();visible=true;
+                    if(handle!=IntPtr.Zero && !cancel.IsCancellationRequested){
+                        Taskbar.Window(handle,target,package,title);
+                        mirror=handle;
+                        work.Complete();visible=true;
+                        if(owner!=null)owner.Hide();
                         ShowWindowAsync(handle,3); // SW_MAXIMIZE, retaining the taskbar and Snap
                         SetForegroundWindow(handle);
                     }else if(cancel.IsCancellationRequested || timer.Elapsed.TotalSeconds>55){
@@ -166,7 +188,19 @@ sealed class AppWindow : Form {
                         break;
                     }
                 }
-                if(visible){await Task.Run(()=>window.WaitForExit());break;}
+                if(visible){
+                    var current=mirror;
+                    using(var lifetime=new AppLifetime(session,package,()=>{
+                        ui.Post(_=>{
+                            if(mirror==current && !window.HasExited)
+                                endedInAndroid=PostMessage(current,0x10,IntPtr.Zero,IntPtr.Zero); // WM_CLOSE
+                        },null);
+                    })){
+                        try{await Task.Run(()=>window.WaitForExit());}
+                        finally{mirror=IntPtr.Zero;}
+                    }
+                    break;
+                }
                 await Task.Delay(120);
             }
             if(cancel.IsCancellationRequested)return;

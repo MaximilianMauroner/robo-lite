@@ -68,8 +68,10 @@ sealed class AndroidSession : IDisposable {
     }
     string serial;
     public string Serial {get{return serial;}}
+    public bool OwnsEmulator {get{return managed && started!=null;}}
+    public string Activities(){return Adb("-s "+serial+" shell dumpsys activity activities",3500);}
     public string AdbPath {get{return Path.Combine(root,"platform-tools","adb.exe");}}
-    public AndroidSession(string name,CancellationToken cancel=default(CancellationToken)){
+    public AndroidSession(string name,CancellationToken cancel=default(CancellationToken),Action<string,int> progress=null){
         target=name;
         managed=Bootstrap.Managed(name);
         root=managed?Bootstrap.Root:Android.Root;
@@ -93,6 +95,10 @@ sealed class AndroidSession : IDisposable {
                 if(!managed || !cancel.CanBeCanceled || timer.Elapsed.TotalSeconds>40 ||
                    (timer.ElapsedMilliseconds>500 && !File.Exists(Closing)))
                     throw Errors.ProfileBusy.Fail();
+                if(progress!=null && File.Exists(Closing)){
+                    progress("Android speichert noch. Die App öffnet sich danach automatisch.",-1);
+                    progress=null;
+                }
                 cancel.WaitHandle.WaitOne(150);
             }
         }

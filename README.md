@@ -18,6 +18,12 @@ Robo-Lite prüft bei der eSAT-Auswahl die Paket-ID `com.v2msoft.esat2019`. Das s
 
 Unter **Einstellungen → Updates …** kannst du für die installierte eSAT-App [bei APKPure nach Updates suchen](Updates.md). Die Hintergrundsuche ist beim eSAT-Knopf standardmäßig aus. Vor der Installation eines APKPure-Updates fragt Robo-Lite immer nach.
 
+## Fenster und Fehlerdiagnose
+
+Beim Öffnen aus Robo-Lite erscheint der Fortschritt im selben Fenster. Die Desktop-Verknüpfung startet die App ohne zusätzliches Startfenster. Das laufende Fenster und die Verknüpfungen verwenden dieselbe Windows-App-ID pro Android-Profil und App. Wenn Android die letzte Aufgabe auf dem virtuellen Bildschirm beendet, prüft Robo-Lite im eigenen Emulator zweimal, ob dieser Bildschirm leer ist. Anschließend wird das Fenster geschlossen. Beim Speichern kannst du den Hinweis mit dem Fensterkreuz ausblenden.
+
+Bei eSAT ist das Hochformat auf 1280 Pixel Höhe und die Übertragung auf 24 Bilder pro Sekunde begrenzt. Eine aktivierte Hintergrundsuche beginnt frühestens nach acht Sekunden. Wenn Android während der Übertragung einen Hänger oder Absturz der App meldet, speichert Robo-Lite im eigenen Emulator den letzten Hinweis mit Zeitpunkt, Paket-ID und Fehlerart unter `%LOCALAPPDATA%\RoboLite\Android\App-Fehler.txt`. Bei älteren Installationen kann der Ordner `DoorAppLite` heißen. Der Hinweis enthält keine Bildschirminhalte oder Anmeldedaten.
+
 ## Hilfe am Telefon
 
 Frage nach der Nummer und dem letzten Schritt. Für [Fehler 57](FEHLER.md#fehler-57) lautet die Meldung „Die App-Datei funktioniert nicht.“ Eine mögliche Ursache ist, dass der Download eine Webseite statt einer APK geliefert hat. Bitte den Nutzer, eine andere Datei vom Hersteller auszuwählen.
