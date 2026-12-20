@@ -4,6 +4,10 @@ Windows-Launcher für einzelne Android-Apps mit deutscher Einrichtung und option
 
 **[Fehlernummer nachschlagen](FEHLER.md)** · [Einrichtung und Updates](Updates.md) · [Fehler als JSON](errors.json)
 
+| App auswählen | Start verfolgen |
+| --- | --- |
+| ![Robo-Lite mit eingerichtetem Manusa eSAT 2.0](docs/screenshots/startseite.png) | ![Die drei Schritte beim Öffnen von eSAT](docs/screenshots/app-start.png) |
+
 ## Installation und Entfernung
 
 [Lade RoboLiteSetup.exe herunter](https://github.com/MaximilianMauroner/robo-lite/releases/latest/download/RoboLiteSetup.exe) und wähle **Installieren**. Du findest Robo-Lite danach im Startmenü. Die Installation gilt für das aktuelle Windows-Konto. Die Android-Komponenten werden erst bei Bedarf geladen.
