@@ -26,9 +26,13 @@ static class Transfer {
             start==offset && start<=end && end==size-1 && total==size &&
             (length<0 || length==size-offset);
     }
+    internal static bool GivesUp(bool pure,bool patient){return pure && !patient;}
     static void Reset(Stream output){output.SetLength(0);output.Position=0;}
     public static bool Get(Uri origin,Stream output,long limit,CancellationToken cancel,ref string etag,
-                           bool pure=false,Action<string,int> progress=null,string label="App herunterladen",long expected=-1){
+                           bool pure=false,Action<string,int> progress=null,string label="App herunterladen",long expected=-1,bool patient=false){
+        // A background update gives up on slow connections. The first setup shares its
+        // connection with the Android download and keeps going.
+        bool hurry=GivesUp(pure,patient);
         string validator=null;
         long total=-1;
         const int retries=5;
@@ -44,7 +48,7 @@ static class Transfer {
                     var req=(HttpWebRequest)WebRequest.Create(url);
                     req.AllowAutoRedirect=false;
                     req.UserAgent="Robo-Lite/3.0";
-                    req.Timeout=pure?6000:15000;req.ReadWriteTimeout=pure?6000:15000;
+                    req.Timeout=req.ReadWriteTimeout=hurry?6000:15000;
                     req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
                     if(attempt>0)req.KeepAlive=false;
                     long offset=output.Length;
@@ -97,7 +101,7 @@ static class Transfer {
                                     catch(IOException){throw Errors.Connection.Fail();}
                                     if(n==0)break;
                                     if(output.Length+n>limit)throw Errors.DownloadSize.Fail();
-                                    if(pure && UpdateProfile.Slow(output.Length-offset+n,elapsed.ElapsedMilliseconds))throw Errors.SlowInternet.Fail();
+                                    if(hurry && UpdateProfile.Slow(output.Length-offset+n,elapsed.ElapsedMilliseconds))throw Errors.SlowInternet.Fail();
                                     output.Write(buffer,0,n);
                                     long mark=total>0?output.Length*100/total:output.Length/262144;
                                     if(progress!=null && last!=mark){
@@ -122,7 +126,7 @@ static class Transfer {
             }
             int seconds=Math.Min(16,2<<attempt);
             for(int left=seconds;left>0;left--){
-                if(progress!=null)progress("Verbindung unterbrochen. Neuer Versuch "+(attempt+1)+" von "+retries+" in "+left+" s",-1);
+                if(progress!=null)progress(WorkProgress.Offline(left),-1);
                 if(cancel.WaitHandle.WaitOne(1000))cancel.ThrowIfCancellationRequested();
             }
         }

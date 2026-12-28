@@ -12,9 +12,9 @@
 
 ## Fortschritt und Verbindungsabbrüche
 
-Die Einrichtung zeigt vier Schritte für die App-Datei, die benötigte Android-Umgebung, den Android-Start und die Installation. Prozent und geschätzte Restzeit gelten für die gerade geladene Datei. Bei Android-Start und Installation erscheint die bisherige Dauer. Als Vergleich dient der letzte erfolgreiche Vorgang auf dem PC oder ein gekennzeichneter Testwert.
+Die Einrichtung zeigt vier Aufgaben als Liste: App herunterladen, Android herunterladen, Android starten und App installieren. Ein Häkchen bedeutet fertig, ein drehender Kreis bedeutet, dass die Aufgabe gerade läuft. Mehrere Aufgaben können gleichzeitig laufen. Der Balken gilt für die ganze Einrichtung. Beim eSAT-Download von APKPure bestätigst du zuerst die Android-Lizenz. Danach lädt und startet Robo-Lite Android, während die App-Datei geladen wird und auf deine Bestätigung wartet. Die Prozentzahl und die ungefähre Restzeit im Text gelten für den laufenden Download. Wartet Robo-Lite auf eine Antwort oder ist alles fertig, blinkt das Symbol in der Taskleiste, wenn du gerade ein anderes Programm verwendest. Während der Einrichtung bleibt der PC wach. Dauert ein Schritt länger als fünf Sekunden, erscheint die bisherige Dauer. Als Vergleich dient, wenn vorhanden, der letzte erfolgreiche Vorgang auf dem PC.
 
-Bei einem vorübergehenden Verbindungsfehler versucht Robo-Lite den Download bis zu fünfmal erneut. Unterstützt der Server Teilübertragungen mit einer eindeutigen Dateikennung, werden bereits geladene Daten weiterverwendet. Andernfalls startet nur die betroffene Datei neu. Abbrechen oder Schließen verwirft angefangene Dateien. Bereits fertig eingerichtete Komponenten bleiben verfügbar.
+Android wird in kleinen, einzeln geprüften Teilen geladen. Bricht das WLAN ab, versucht Robo-Lite nur die fehlenden Teile rund fünf Minuten lang erneut. Bei der App-Datei gibt es bis zu fünf neue Versuche. Unterstützt der Server Teilübertragungen mit einer eindeutigen Dateikennung, werden bereits geladene Daten weiterverwendet. Andernfalls startet nur die betroffene Datei neu. Abbrechen oder Schließen verwirft angefangene Dateien. Bereits fertig eingerichtete Komponenten bleiben verfügbar.
 
 ## Woher kommen neue eSAT-Versionen?
 

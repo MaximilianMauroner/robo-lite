@@ -68,7 +68,7 @@ static class Removal {
                 if(Regex.IsMatch(Path.GetFileName(file),@"\A([0-9A-F]{2}-){31}[0-9A-F]{2}\.json\z"))File.Delete(file);
             Empty(updates);
         }
-        foreach(var name in new[]{"AndroidStart","AndroidStop","EsatInstall","AppInstall","AppStart"})
+        foreach(var name in new[]{"AndroidStart","AndroidResume","AndroidStop","EsatInstall","AppInstall","AppStart"})
             File.Delete(Path.Combine(folder,name+".seconds"));
         Empty(folder);
     }

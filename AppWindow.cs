@@ -31,11 +31,19 @@ sealed class AppWindow {
     // Shortcuts need a message loop for async callbacks, not another window.
     public static void RunShortcut(string target,string package,string name){
         if(FocusExisting(name))return;
-        using(var context=new ApplicationContext()){
+        using(var context=new ApplicationContext())
+        using(var notice=new LaunchNotice(name)){
+            AppWindow app=null;
+            app=new AppWindow(target,package,name,null,notice,(heading,message,percent)=>{
+                if(app!=null && !app.Closing)notice.Report(app.Step,message);
+            });
+            notice.Cancelled+=app.Cancel;
+            notice.Report(1,"Alles wird vorbereitet …");
+            notice.Show();notice.Update();
             EventHandler start=null;
             start=async(s,e)=>{
                 Application.Idle-=start;
-                try{await new AppWindow(target,package,name).Open();}
+                try{await app.Open();}
                 finally{context.ExitThread();}
             };
             Application.Idle+=start;
@@ -84,6 +92,11 @@ sealed class AppWindow {
         }
         return false;
     }
+    void HideOwner(){
+        var notice=owner as LaunchNotice;
+        if(notice!=null)notice.Done();
+        else if(owner!=null)owner.Hide();
+    }
     public async Task Open(){
         try{
             if(!Regex.IsMatch(package,@"\A[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+\z") ||
@@ -91,7 +104,7 @@ sealed class AppWindow {
                 throw Errors.Shortcut.Fail();
             Taskbar.RefreshLinks(target,package,title);
             Step=1;
-            work.Begin(Step,3,"App-Fenster vorbereiten …");
+            work.Begin(Step,3,"Alles wird vorbereitet …");
             var progress=work.Reporter(cancel.Token);
             await Task.Run(()=>{
                 if(session==null)session=new AndroidSession(target,cancel.Token,progress);
@@ -100,14 +113,23 @@ sealed class AppWindow {
             cancel.Token.ThrowIfCancellationRequested();
             bool warm=session.Serial!=null;
             Step=2;
-            work.Begin(Step,3,"Android starten …",warm?null:"AndroidStart");
-            await Task.Run(()=>session.Connect(cancel.Token));
+            bool resume=session.Resumable;
+            bool restart=!warm && !resume && Bootstrap.Managed(target);
+            work.Begin(Step,3,resume?"Android wird fortgesetzt …":"Android startet …",
+                warm?null:resume?"AndroidResume":"AndroidStart",restart?"Diesmal dauert es länger als sonst.":null);
+            progress=work.Reporter(cancel.Token);
+            await Task.Run(()=>{
+                session.Connect(cancel.Token,progress);
+                // Without this check a missing app would show an empty Android screen.
+                if(restart)session.Version(package);
+            });
             cancel.Token.ThrowIfCancellationRequested();
             work.Complete();
             Step=3;
-            work.Begin(Step,3,"App öffnen …","AppStart");
+            work.Begin(Step,3,title+" wird geöffnet …","AppStart");
             await RunWithUpdates();
         }catch(Exception ex){
+            if(owner is LaunchNotice)HideOwner();
             if(!cancel.IsCancellationRequested)MessageBox.Show(Errors.Describe(ex).Text,title,MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
         Closing=true;
@@ -115,8 +137,8 @@ sealed class AppWindow {
             bool saving=session.OwnsEmulator;
             if(saving){
                 work.Stop();
-                work.Begin(1,1,"Android für den nächsten Start speichern","AndroidStop","Mit × kannst du das Fenster ausblenden.","App wird geschlossen");
-                if(endedInAndroid && owner!=null && !cancel.IsCancellationRequested)owner.Show();
+                work.Begin(1,1,"Die App wird gespeichert, damit sie nächstes Mal schnell startet.","AndroidStop","Mit × kannst du das Fenster ausblenden.","Wird geschlossen");
+                if(endedInAndroid && owner is Setup && !cancel.IsCancellationRequested)owner.Show();
             }
             await Task.Run(()=>session.Dispose());
             if(saving)work.Complete();
@@ -183,7 +205,7 @@ sealed class AppWindow {
                         Taskbar.Window(handle,target,package,title);
                         mirror=handle;
                         work.Complete();visible=true;
-                        if(owner!=null)owner.Hide();
+                        HideOwner();
                         ShowWindowAsync(handle,3); // SW_MAXIMIZE, retaining the taskbar and Snap
                         SetForegroundWindow(handle);
                     }else if(cancel.IsCancellationRequested || timer.Elapsed.TotalSeconds>55){

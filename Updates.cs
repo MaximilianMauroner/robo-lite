@@ -131,8 +131,8 @@ public sealed class UpdateProfile {
             tag=null;
         }
         using(var stream=new FileStream(path,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None)){
-            if(!Transfer.Get(url,stream,1073741824,cancel,ref tag,Pure,progress))return false;
-            if(progress!=null)progress("App-Datei prüfen …",-1);
+            if(!Transfer.Get(url,stream,1073741824,cancel,ref tag,Pure,progress,patient:initial))return false;
+            if(progress!=null)progress("Die App wird geprüft …",-1);
             string expected=initial && Pure?Manusa.TestedHash:Kind==2?release.sha256:null;
             if(!String.IsNullOrEmpty(expected)){
                 stream.Position=0;

@@ -96,12 +96,13 @@ sealed class AndroidSession : IDisposable {
                    (timer.ElapsedMilliseconds>500 && !File.Exists(Closing)))
                     throw Errors.ProfileBusy.Fail();
                 if(progress!=null && File.Exists(Closing)){
-                    progress("Android speichert noch. Die App öffnet sich danach automatisch.",-1);
+                    progress("Die App wird noch vom letzten Mal gespeichert. Danach öffnet sie sich von selbst.",-1);
                     progress=null;
                 }
                 cancel.WaitHandle.WaitOne(150);
             }
         }
+        if(managed && !Bootstrap.Settle(name)){lease.Dispose();throw Errors.ProfileBusy.Fail();}
     }
     string Adb(string args,int timeout=15000){
         var start=new ProcessStartInfo(AdbPath,args){
@@ -115,6 +116,22 @@ sealed class AndroidSession : IDisposable {
             return result;
         }
     }
+    static bool Running(){
+        string own=Path.Combine(Bootstrap.Root,"emulator")+Path.DirectorySeparatorChar;
+        foreach(var p in Process.GetProcesses())using(p){
+            if(!p.ProcessName.StartsWith("qemu-system",StringComparison.OrdinalIgnoreCase))continue;
+            try{if(p.MainModule.FileName.StartsWith(own,StringComparison.OrdinalIgnoreCase))return true;}
+            catch(InvalidOperationException){} // It has just ended.
+            catch(System.ComponentModel.Win32Exception){return true;} // Unknown. Ask ADB.
+        }
+        return false;
+    }
+    // Start ADB's background service ahead of time. Failing here has no consequence.
+    public static void WarmUp(){
+        try{using(Process.Start(new ProcessStartInfo(Path.Combine(Bootstrap.Root,"platform-tools","adb.exe"),"start-server"){
+            UseShellExecute=false,CreateNoWindow=true})){}}
+        catch(System.ComponentModel.Win32Exception ex){Debug.WriteLine(ex.Message);}
+    }
     string FindEmulator(){
         foreach(Match m in Regex.Matches(Adb("devices"),@"(?m)^(emulator-[0-9]+)\s+device\b")){
             string device=m.Groups[1].Value;
@@ -122,23 +139,24 @@ sealed class AndroidSession : IDisposable {
         }
         return null;
     }
-    public void Connect(CancellationToken cancel){
-        if(serial!=null)return;
+    public void Connect(CancellationToken cancel,Action<string,int> progress=null){
+        if(connected)return;
         if(target.StartsWith("127.0.0.1:",StringComparison.Ordinal)){
             string info=Adb("connect "+target);
             if(!info.Contains("connected to"))throw Errors.LocalAndroid.Fail();
             serial=target;
-        }else serial=FindEmulator();
+        }else if(!managed || Running())serial=FindEmulator();
+        // Otherwise there is nothing to find. Asking first would start ADB's background
+        // service, which takes two seconds. Android can start during that time.
 
         // Only restore snapshots saved by a clean shutdown of our own runtime.
         bool quick=false;
         if(managed && serial==null){
             previousSnapshot=File.GetLastWriteTimeUtc(Snapshot);
-            quick=File.Exists(ReadyMarker) && File.Exists(Snapshot) && !File.Exists(DirtyRam)
-                && File.ReadAllText(ReadyMarker)==previousSnapshot.Ticks.ToString();
+            quick=Resumable;
             File.Delete(ReadyMarker);
         }
-        try{Boot(cancel,quick);}
+        try{Boot(cancel,quick,progress);}
         catch(IOException){
             if(!quick || started==null)throw;
             cancel.ThrowIfCancellationRequested();
@@ -146,7 +164,7 @@ sealed class AndroidSession : IDisposable {
             Stop(false);
             serial=null;
             cancel.ThrowIfCancellationRequested();
-            Boot(cancel,false);
+            Boot(cancel,false,progress);
         }
         connected=true;
     }
@@ -156,17 +174,32 @@ sealed class AndroidSession : IDisposable {
     string DirtyRam {get{return Path.Combine(Path.GetDirectoryName(Snapshot),"ram.img.dirty");}}
     string ReadyMarker {get{return Path.Combine(Bootstrap.Avds,target+".avd",Bootstrap.Id+".ready");}}
     string Closing {get{return Path.Combine(Bootstrap.Avds,target+".avd",Bootstrap.Id+".closing");}}
-    void Boot(CancellationToken cancel,bool quick){
+    // Only a session saved by a clean shutdown can be restored in seconds.
+    public bool Resumable {get{
+        try{
+            return managed && File.Exists(ReadyMarker) && File.Exists(Snapshot) && !File.Exists(DirtyRam)
+                && File.ReadAllText(ReadyMarker)==Marker(File.GetLastWriteTimeUtc(Snapshot));
+        }catch(IOException){return false;}
+    }}
+    // Android's CPU count is part of a saved session. Change both together.
+    static string Marker(DateTime snapshot){return snapshot.Ticks+"/"+Cores;}
+    internal static int CoresFor(int logical){return Math.Max(2,Math.Min(4,logical/2));}
+    static int Cores {get{return CoresFor(Environment.ProcessorCount);}}
+    void Boot(CancellationToken cancel,bool quick,Action<string,int> progress){
         cancel.ThrowIfCancellationRequested();
         if(serial==null){
             var player=Path.Combine(root,"emulator","emulator.exe");
-            var start=new ProcessStartInfo(player,"-avd "+target+" -cores 2 -memory 1536 -no-boot-anim -no-window"){
+            // The emulator raises 1536 MB to its own minimum of 2560 MB for Android 14.
+            // Forcing less with "-qemu -m" makes saved sessions impossible to restore.
+            var start=new ProcessStartInfo(player,"-avd "+target+" -cores "+Cores+" -memory 1536 -no-boot-anim -no-window"){
                 UseShellExecute=false,CreateNoWindow=true};
             if(managed){
                 if(!quick)start.Arguments+=" -no-snapshot-load";
                 start.EnvironmentVariables["ANDROID_HOME"]=root;
                 start.EnvironmentVariables["ANDROID_SDK_ROOT"]=root;
                 start.EnvironmentVariables["ANDROID_AVD_HOME"]=Bootstrap.Avds;
+                // By default the emulator kills itself after 20 seconds, even while still saving.
+                start.EnvironmentVariables["ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL"]=SaveSeconds.ToString();
             }
             started=Process.Start(start);
             TrackEmulator();
@@ -177,18 +210,38 @@ sealed class AndroidSession : IDisposable {
             if(started!=null && started.HasExited && started.ExitCode!=0)
                 throw Errors.Boot.Fail();
             if(serial==null)serial=FindEmulator();
-            if(serial!=null && Adb("-s "+serial+" shell getprop sys.boot_completed")=="1")break;
-            if(timer.Elapsed.TotalSeconds>=(quick?15:180))
+            if(serial!=null){
+                // One round trip reports the milestones of a cold start.
+                string stage="";
+                try{stage=Adb("-s "+serial+" shell \"getprop sys.boot_completed; service check package\"");}
+                catch(AppFailure){
+                    // A busy tablet can miss a single answer during a cold start.
+                    if(quick || started==null)throw;
+                }
+                if(stage.StartsWith("1",StringComparison.Ordinal))break;
+                if(progress!=null && !quick)progress(stage.Contains("package: found")?
+                    "Android ist fast bereit …":"Android startet …",-1);
+            }
+            // Android waits for blocks that are still being downloaded. That is not a hang.
+            if(Bootstrap.Arriving)timer.Restart();
+            if(timer.Elapsed.TotalSeconds>=(quick?30:420))
                 throw Errors.BootTimeout.Fail();
             cancel.WaitHandle.WaitOne(quick?200:650);
         }
         cancel.ThrowIfCancellationRequested();
+    }
+    // Precaution: write Android's pending changes to disk, so that a later power loss
+    // has less to destroy. A saved session alone keeps them in the memory image.
+    void Flush(){
+        try{Adb("-s "+serial+" shell sync",20000);}
+        catch(IOException ex){Debug.WriteLine(ex.Message);}
     }
     public void Install(string apk,string package){
         Connect(CancellationToken.None);
         // Bind installation to the package that was reviewed, including for eSAT.
         string result=Adb("-s "+serial+" install -r --pkg "+package+" \""+apk+"\"",180000);
         if(!result.Contains("Success"))throw Errors.Android(result).Fail();
+        Flush();
         InstalledSize.Refresh();
     }
     public long Version(string package){
@@ -211,23 +264,42 @@ sealed class AndroidSession : IDisposable {
             if(result.Contains("INSTALL_"))throw Errors.Android(result).Fail();
             if(!result.Contains("Success") || Version(package)!=apk.Code)
                 throw Errors.UpdateFailed.Fail();
+            Flush();
             InstalledSize.Refresh();
         }
+    }
+    const int SaveSeconds=120;
+    // The emulator removes ram.img.dirty once the whole session is on disk.
+    bool Saved {get{
+        var snapshot=new FileInfo(Snapshot);
+        return !File.Exists(DirtyRam) && snapshot.Exists && snapshot.Length>0 && snapshot.LastWriteTimeUtc>previousSnapshot;
+    }}
+    // "emu kill" saves and then exits. Do not use "emu avd snapshot save" here: on Windows it
+    // crashes the emulator and leaves half a session behind (emulator 16970787).
+    void AwaitSave(){
+        var timer=Stopwatch.StartNew();
+        while(!started.WaitForExit(100) && !Saved && timer.Elapsed.TotalSeconds<SaveSeconds){}
+        // The emulator sometimes hangs for 20 seconds after saving. It has nothing left to write.
+        started.WaitForExit(3000);
+        if(Saved)File.WriteAllText(ReadyMarker,Marker(File.GetLastWriteTimeUtc(Snapshot)));
     }
     void Stop(bool save){
         // Never stop an externally supplied or already-running Android instance.
         if(started!=null){
             try{
                 if(serial==null)serial=FindEmulator();
-                if(serial!=null && FindEmulator()==serial)Adb("-s "+serial+" emu kill",6000);
-                if(serial!=null){
-                    // The Windows emulator wrapper also returns 1 after "emu kill".
-                    // Require a freshly written snapshot with a clean RAM image.
-                    if(started.WaitForExit(save?30000:5000) && save && managed && !File.Exists(DirtyRam)){
-                        var snapshot=new FileInfo(Snapshot);
-                        if(snapshot.Exists && snapshot.Length>0 && snapshot.LastWriteTimeUtc>previousSnapshot)
-                            File.WriteAllText(ReadyMarker,snapshot.LastWriteTimeUtc.Ticks.ToString());
+                if(serial!=null && FindEmulator()==serial){
+                    if(save)Flush();
+                    try{Adb("-s "+serial+" emu kill",6000);}
+                    catch(IOException ex){
+                        // A busy tablet may answer late but still save.
+                        Debug.WriteLine(ex.Message);
+                        if(!save)throw;
                     }
+                }
+                if(serial!=null){
+                    if(save && managed)AwaitSave();
+                    else started.WaitForExit(save?30000:5000);
                 }
                 else if(job==null && !started.HasExited)started.Kill();
             }catch(Exception ex){Debug.WriteLine(ex.Message);}
@@ -243,6 +315,7 @@ sealed class AndroidSession : IDisposable {
                 catch(UnauthorizedAccessException){}
             }
             Stop(connected);
+            if(managed)Bootstrap.Settle(target);
         }finally{
             lease.Dispose();
             if(closing!=null)closing.Dispose();

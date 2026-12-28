@@ -20,6 +20,46 @@ partial class Setup {
         Go(Step.Wait);
         return approved;
     }
+    // The whole setup in four tasks. Some of them run at the same time.
+    readonly TaskList tasks=new TaskList("","","","");
+    readonly System.Diagnostics.Stopwatch starting=new System.Diagnostics.Stopwatch(),placing=new System.Diagnostics.Stopwatch();
+    Preparation tracked;
+    bool installing,appReady,appInstalled;
+    int appLoaded;
+    double overall;
+    string AppLabel {get{return esat?"eSAT":"App";}}
+    void BeginTracking(){
+        tracked=null;appReady=appInstalled=false;appLoaded=0;overall=0;
+        starting.Reset();placing.Reset();installing=true;
+        if(simple){caption.Text=AppLabel+" wird eingerichtet";Arrange();}
+        Track();
+    }
+    // Neither the start nor the installation can tell how far it is. Approach the end slowly.
+    static double Creep(System.Diagnostics.Stopwatch clock,double usual){
+        return .95*(1-Math.Exp(-clock.Elapsed.TotalSeconds/usual));
+    }
+    void Track(){
+        if(!installing || (step!=Step.Wait && step!=Step.Confirm))return;
+        bool loaded=tracked!=null && (!tracked.Fresh || tracked.Downloaded.IsCompleted);
+        bool started=tracked!=null && tracked.Started.Status==System.Threading.Tasks.TaskStatus.RanToCompletion;
+        bool boots=tracked!=null && !started && (loaded || tracked.Overlapping);
+        if(boots)starting.Start();
+        bool web=source.Text.StartsWith("https://",StringComparison.OrdinalIgnoreCase);
+        Func<bool,bool,TaskList.Mark> mark=(done,runs)=>done?TaskList.Mark.Done:runs?TaskList.Mark.Running:TaskList.Mark.Open;
+        tasks.Set(0,AppLabel+(web?" herunterladen":" prüfen"),mark(appReady,true));
+        tasks.Set(1,"Android herunterladen (damit läuft die App)",mark(loaded,tracked!=null));
+        tasks.Set(2,"Android starten",mark(started,boots));
+        tasks.Set(3,AppLabel+" installieren",mark(appInstalled,placing.IsRunning));
+        double now=10*(appReady?1:appLoaded/100d)+65*(loaded?1:tracked==null?0:tracked.Loaded/100d)
+            +15*(started?1:Creep(starting,30))+10*(appInstalled?1:Creep(placing,5));
+        overall=Math.Max(overall,now);
+        meter.Style=ProgressBarStyle.Continuous;meter.Value=(int)Math.Min(100,overall);
+    }
+    void Measure(int percent){
+        if(installing)return; // the bar shows the whole setup
+        meter.Style=percent<0?ProgressBarStyle.Marquee:ProgressBarStyle.Continuous;
+        if(percent>=0)meter.Value=percent;
+    }
     bool simple=true,esat,hasEsat;
     readonly Button manusa=new EsatButton(),contact=new Button();
     readonly LaunchSteps steps=new LaunchSteps();
@@ -86,7 +126,8 @@ partial class Setup {
         guide.Controls.Add(meter);
         brand.Image=Icon.ToBitmap();
         wordmark.Font=new Font("Segoe UI",12,FontStyle.Bold);
-        guide.Controls.AddRange(new Control[]{steps,brand,wordmark,divider});
+        tasks.Tick+=Track;
+        guide.Controls.AddRange(new Control[]{tasks,steps,brand,wordmark,divider});
         GuideButton(decline,"Abbrechen",null);
         decline.BackColor=pale;
         decline.Click+=(s,e)=>decision.TrySetResult(false);
@@ -178,6 +219,7 @@ partial class Setup {
         }
         Go(Step.Home);
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool FlashWindow(IntPtr window,bool invert);
     bool PresetDownload {get{return esat && source.Text==Manusa.Latest;}}
     void ChooseApp(bool preset){
         esat=preset;
@@ -222,6 +264,8 @@ partial class Setup {
     }
     void Go(Step value){
         step=value;notice.Text="";
+        // Someone who turned to other work should notice that an answer is needed or all is done.
+        if((value==Step.Confirm || value==Step.Ready) && IsHandleCreated && ActiveForm==null)FlashWindow(Handle,true);
         if(value==Step.Home){
             esat=false;
             source.Clear();address.Clear();draft=null;
@@ -255,10 +299,11 @@ partial class Setup {
             next.Text="Andere Datei wählen";
         }else if(value==Step.Confirm){
             caption.Text="eSAT jetzt installieren?";
-            prompt.Text="Der Download von APKPure stimmt mit der getesteten Version 1.9.7 überein.";
+            prompt.Text="Die heruntergeladene App ist die getestete Version 1.9.7.\nRobo-Lite bereitet inzwischen alles andere vor.";
             next.Text="Installieren";
         }else if(value==Step.Wait){
-            caption.Text="Bitte warten";prompt.Text="Die App wird eingerichtet …";next.Text="Abbrechen";
+            caption.Text=installing?AppLabel+" wird eingerichtet":"Bitte warten";prompt.Text="Einen Moment …";next.Text="Abbrechen";
+            chosen.Text="Das ist nur beim ersten Mal nötig. Du kannst inzwischen etwas anderes machen. Lass den PC an und mit dem Internet verbunden.";
         }else{
             caption.Text="Die App ist bereit!";
             prompt.Text="Tippe auf „App öffnen“. Für später legen wir ein Symbol auf dem Desktop an.";
@@ -293,8 +338,16 @@ partial class Setup {
         else y+=10;
         steps.Visible=opening;
         if(opening){Box(steps,x,y,w,48);y+=68;}
-        meter.Visible=waiting && !opening;
-        if(waiting && !opening){Box(meter,x,y,w,12);y+=36;}
+        // Every page that waits for something shows a moving bar.
+        bool listed=installing && (waiting || (confirm && android!=null));
+        meter.Visible=waiting || listed;
+        if(meter.Visible){Box(meter,x,y,w,12);y+=listed?24:36;}
+        tasks.Visible=listed;
+        if(listed){
+            // Centred as a block, with all marks in one column.
+            int tw=Math.Min(w,400);
+            Box(tasks,x+(w-tw)/2,y,tw,4*34);y+=4*34+14;
+        }
         manusa.Visible=home && !hasEsat;
         if(home && !hasEsat){Box(manusa,x,y,w,104);y+=120;}
         fileChoice.Visible=linkChoice.Visible=choose;
@@ -314,6 +367,10 @@ partial class Setup {
         bool showFile=(step==Step.Review && !download) || step==Step.Ready;
         chosen.Visible=showFile;
         if(showFile){Box(chosen,x,y,w,56);y+=72;}
+        else if(waiting && launching==null){
+            chosen.Visible=true;
+            h=Lines(chosen,w-24,44)+16;Box(chosen,x,y,w,h);y+=h+16;
+        }
         foreach(var b in saved){
             b.Visible=home;
             if(home){int bh=b is EsatButton?104:66;Box(b,x,y,w,bh);y+=16+bh;}

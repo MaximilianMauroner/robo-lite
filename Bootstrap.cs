@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Diagnostics;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Text;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -41,9 +42,65 @@ static class Bootstrap {
     public static readonly string Google=Id+"_Google34";
     public static bool Managed(string name){return name==Name || name==Google;}
     static string Image(string name){return @"system-images\android-34\"+(name==Google?"google_apis":"default");}
-    public static bool Ready(string name){return File.Exists(Path.Combine(Avds,name+".ini"))
+    // While Android boots from an image that is still arriving, "system.img" is a
+    // placeholder and the data is in ".part". ".done" marks that data as complete.
+    static string SystemImage(string name){return Path.Combine(Root,Image(name),"x86_64","system.img");}
+    static bool Unfinished(string name){return File.Exists(SystemImage(name)+".part") && !File.Exists(SystemImage(name)+".done");}
+    static volatile LiveImage live;
+    static volatile bool arriving;
+    // Writing the complete image to disk can take a while. Setup continues, closing waits.
+    static Task writing;
+    static void Written(){
+        var task=writing;
+        if(task!=null)task.Wait();
+        writing=null;
+    }
+    public static bool Arriving {get{return arriving;}}
+    // Put the finished image in place. Only call this while the emulator is not running.
+    public static bool Settle(string name){
+        Written();
+        string image=SystemImage(name);
+        if(!File.Exists(image+".done"))return true;
+        if(live!=null){live.Dispose();live=null;}
+        for(int i=0;;i++){
+            try{
+                if(File.Exists(image+".part")){File.Delete(image);File.Move(image+".part",image);}
+                File.Delete(image+".done");
+                return true;
+            }catch(IOException){if(i==20)return false;}
+            catch(UnauthorizedAccessException){if(i==20)return false;}
+            Thread.Sleep(250);
+        }
+    }
+    // An interrupted first setup leaves an image with gaps and a profile without apps.
+    public static void Discard(string name){
+        Written();
+        if(!Unfinished(name))return;
+        if(live!=null){live.Dispose();live=null;}
+        string profile=Path.Combine(Avds,name+".avd");
+        Remove(profile);
+        File.Delete(Path.Combine(Avds,name+".ini"));
+        Remove(Path.GetDirectoryName(SystemImage(name)));
+    }
+    // A stopped emulator can hold its files for another moment.
+    static void Remove(string folder){
+        for(int i=0;Directory.Exists(folder);i++){
+            try{Directory.Delete(folder,true);}
+            catch(IOException){if(i==20)throw;}
+            catch(UnauthorizedAccessException){if(i==20)throw;}
+            if(Directory.Exists(folder))Thread.Sleep(250);
+        }
+    }
+    // After a failed early start. The profile is new, so it holds no apps or data yet.
+    public static void Restart(string name){
+        if(!Settle(name))throw Errors.ProfileBusy.Fail();
+        string profile=Path.Combine(Avds,name+".avd");
+        Remove(profile);
+        WriteProfile(name);
+    }
+    public static bool Ready(string name){return (arriving || !Unfinished(name)) && File.Exists(Path.Combine(Avds,name+".ini"))
         && File.Exists(Path.Combine(Avds,name+".avd","config.ini"))
-        && File.Exists(Path.Combine(Root,Image(name),"x86_64","system.img"))
+        && (File.Exists(SystemImage(name)) || File.Exists(SystemImage(name)+".done"))
         && File.Exists(Path.Combine(Root,"emulator","emulator.exe"))
         && File.Exists(Path.Combine(Root,"platform-tools","adb.exe"));}
     [DllImport("WinHvPlatform.dll")]
@@ -82,12 +139,7 @@ static class Bootstrap {
         }
     }
     static void Package(string url,long size,string hash,string folder,string marker,string label,Action<string,int> progress,CancellationToken cancel){
-        cancel.ThrowIfCancellationRequested();
-        string destination=Path.Combine(Root,folder);
-        if(File.Exists(Path.Combine(destination,marker)))return;
-        string work=Path.Combine(Root,Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(work);
-        try{
+        Place(folder,marker,(work,unpack)=>{
             string zip=Path.Combine(work,"download.zip");
             progress(label+" wird geladen …",-1);
             Get(url,zip,size,label,progress,cancel);
@@ -99,9 +151,21 @@ static class Bootstrap {
             }
             cancel.ThrowIfCancellationRequested();
             progress(label+" wird entpackt …",-1);
-            string unpack=Path.Combine(work,"files");
             try{Extract(zip,unpack,folder==Image(Google)+@"\x86_64");}
             catch(InvalidDataException){throw Errors.Unpack.Fail();}
+        },cancel);
+    }
+    static bool Present(string folder,string marker){return File.Exists(Path.Combine(Root,folder,marker));}
+    // A folder appears under its final name only once it is complete.
+    static void Place(string folder,string marker,Action<string,string> fill,CancellationToken cancel){
+        cancel.ThrowIfCancellationRequested();
+        if(Present(folder,marker))return;
+        string destination=Path.Combine(Root,folder);
+        string work=Path.Combine(Root,Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+        try{
+            string unpack=Path.Combine(work,"files");
+            fill(work,unpack);
             cancel.ThrowIfCancellationRequested();
             string source=Path.Combine(unpack,Path.GetFileName(folder));
             if(!File.Exists(Path.Combine(source,marker)))throw Errors.Unpack.Fail();
@@ -110,26 +174,146 @@ static class Bootstrap {
             Directory.Move(source,destination);
         }finally{Directory.Delete(work,true);}
     }
+    // Run independent downloads together. The first real failure stops the rest.
+    internal static void Together(CancellationToken cancel,params Action<CancellationToken>[] jobs){
+        using(var stop=CancellationTokenSource.CreateLinkedTokenSource(cancel)){
+            Exception failure=null;
+            var tasks=new Task[jobs.Length];
+            for(int i=0;i<jobs.Length;i++){
+                var job=jobs[i];
+                tasks[i]=Task.Factory.StartNew(()=>{
+                    try{job(stop.Token);}
+                    catch(Exception ex){
+                        if(!stop.IsCancellationRequested)Interlocked.CompareExchange(ref failure,ex,null);
+                        stop.Cancel();
+                    }
+                },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+            }
+            Task.WaitAll(tasks);
+            cancel.ThrowIfCancellationRequested();
+            if(failure!=null)System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
     const string WindowFolder="scrcpy-win64-v5.1";
+    const long WindowSize=11573911;
     public static string WindowExe {get{return Path.Combine(Root,WindowFolder,"scrcpy.exe");}}
     public static void PrepareWindow(Action<string,int> progress,CancellationToken cancel){
         Directory.CreateDirectory(Root);
         Package("https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-win64-v5.1.zip",
-            11573911,"c605b06a5875f54dcceecc499dcee0eca0e3102ecfacf738660c12dbcbdc78d4",
+            WindowSize,"c605b06a5875f54dcceecc499dcee0eca0e3102ecfacf738660c12dbcbdc78d4",
             WindowFolder,"scrcpy.exe","App-Fenster (scrcpy)",progress,cancel);
     }
-    public static void Prepare(string name,Action<string,int> progress,CancellationToken cancel){
+    // Downloads everything. Calls bootable() as soon as Android can already be started.
+    public static void Prepare(string name,Action<string,int> progress,CancellationToken cancel,Action bootable=null){
         Directory.CreateDirectory(Root);
+        if(Managed(name)){
+            Discard(name);
+            if(!Settle(name))throw Errors.ProfileBusy.Fail();
+        }
         var drive=new DriveInfo(Path.GetPathRoot(Root));
-        long minimum=Managed(name)?(name==Google?8000000000L:5000000000L):35000000L;
+        // For a new profile the emulator itself insists on 7.4 GB (7372.8 MiB) next to the unpacked
+        // files. Say so now, not after the whole download.
+        bool fresh=!File.Exists(Path.Combine(Avds,name+".avd","userdata-qemu.img"));
+        long minimum=!Managed(name)?35000000L:fresh?(name==Google?13000000000L:10000000000L):name==Google?8000000000L:5000000000L;
         if(drive.AvailableFreeSpace<minimum)
             throw Errors.DiskSpace.Fail();
-        Package("platform-tools_r37.0.3-win.zip",8188601,"89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d","platform-tools","adb.exe","Plattform-Tools",progress,cancel);
-        if(!Managed(name))return;
-        Package("emulator-windows_x64-16970787.zip",456613348,"d069eab462ea1da4a18e21b0887c4f95ea240ffba26a1760db056a6f1b0c0338","emulator","emulator.exe","Emulator",progress,cancel);
-        if(name==Google)
-            Package("sys-img/google_apis/x86_64-34_r14.zip",1563721130,"783a40134baf4f3012d4464fbe1571b1612a0dbd2e7a44d14bd8328923443833",Image(name)+@"\x86_64","system.img","Android 14 mit Google APIs",progress,cancel);
-        else Package("sys-img/android/x86_64-34_r04.zip",720747116,"b57f6386af25b0fe5488e77196b43c03778c6760e6f4311611d090391b9cb2b3",Image(name)+@"\x86_64","system.img","Android 14",progress,cancel);
+        const string tools="platform-tools_r37.0.3-win.zip",toolsHash="89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d";
+        const long toolsSize=8188601;
+        if(!Managed(name)){
+            Package(tools,toolsSize,toolsHash,"platform-tools","adb.exe","Plattform-Tools",progress,cancel);
+            return;
+        }
+        var meter=new DownloadMeter(progress,"Android wird heruntergeladen");
+        Action<string,int> silent=delegate{};
+        string image=Image(name)+@"\x86_64";
+        var archive=name==Google?Packages.Android14Google:Packages.Android14;
+        bool needTools=!Present("platform-tools","adb.exe"),needWindow=!File.Exists(WindowExe);
+        if(needTools)meter.Expect(toolsSize);
+        if(needWindow)meter.Expect(WindowSize);
+        if(!Present("emulator","emulator.exe"))meter.Expect(Packages.Emulator.Bytes);
+        if(!Present(image,"system.img"))meter.Expect(archive.Bytes);
+        // Existing profiles keep the proven path. Their apps must never depend on a partial image.
+        bool stream=bootable!=null && name==Name && !Present(image,"system.img") && !Directory.Exists(Path.Combine(Avds,name+".avd"));
+        const string system="x86_64/system.img";
+        try{
+            if(stream){
+                var entry=archive.Find(system);
+                var picture=new LiveImage(SystemImage(name)+".part",entry.Packed,entry.Size,Packages.Android14Live);
+                try{
+                    int port=picture.Serve();
+                    Together(cancel,
+                        token=>{
+                            Package(tools,toolsSize,toolsHash,"platform-tools","adb.exe","Plattform-Tools",silent,token);
+                            if(needTools)meter.Add(toolsSize);
+                            AndroidSession.WarmUp();
+                            PrepareWindow(silent,token);
+                            if(needWindow)meter.Add(WindowSize);
+                        },
+                        token=>Place("emulator","emulator.exe",(work,unpack)=>Packages.Emulator.Unpack(unpack,3,meter,token),token),
+                        token=>Place(image,"system.img",(work,unpack)=>{
+                            archive.Unpack(unpack,2,meter,token,system);
+                            string file=Path.Combine(unpack,"x86_64","system.img");
+                            LiveImage.Create(file+".part",entry.Size);
+                            LiveImage.Placeholder(file,entry.Size,port);
+                        },token));
+                    WriteProfile(name);
+                    live=picture;
+                    arriving=true;
+                    Stream(picture,archive,entry,meter,cancel,bootable);
+                    writing=Task.Factory.StartNew(()=>Finish(SystemImage(name)),CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+                    return;
+                }catch(Exception){arriving=false;picture.Dispose();live=null;throw;}
+            }
+            Together(cancel,
+                token=>{
+                    Package(tools,toolsSize,toolsHash,"platform-tools","adb.exe","Plattform-Tools",silent,token);
+                    if(needTools)meter.Add(toolsSize);
+                    PrepareWindow(silent,token);
+                    if(needWindow)meter.Add(WindowSize);
+                },
+                token=>Place("emulator","emulator.exe",(work,unpack)=>Packages.Emulator.Unpack(unpack,2,meter,token),token),
+                token=>Place(image,"system.img",(work,unpack)=>archive.Unpack(unpack,4,meter,token),token));
+        }catch(RangeUnsupported){
+            // Networks that strip byte ranges still get the complete, verified archives.
+            Package(tools,toolsSize,toolsHash,"platform-tools","adb.exe","Plattform-Tools",progress,cancel);
+            Package("emulator-windows_x64-16970787.zip",456613348,"d069eab462ea1da4a18e21b0887c4f95ea240ffba26a1760db056a6f1b0c0338","emulator","emulator.exe","Emulator",progress,cancel);
+            if(name==Google)
+                Package("sys-img/google_apis/x86_64-34_r14.zip",1563721130,"783a40134baf4f3012d4464fbe1571b1612a0dbd2e7a44d14bd8328923443833",image,"system.img","Android 14 mit Google APIs",progress,cancel);
+            else Package("sys-img/android/x86_64-34_r04.zip",720747116,"b57f6386af25b0fe5488e77196b43c03778c6760e6f4311611d090391b9cb2b3",image,"system.img","Android 14",progress,cancel);
+        }
+        WriteProfile(name);
+    }
+    // The marker must not reach the disk before the data it vouches for.
+    static void Finish(string image){
+        try{
+            using(var file=new FileStream(image+".part",FileMode.Open,FileAccess.ReadWrite,FileShare.ReadWrite))file.Flush(true);
+            LiveImage.Stamp(image+".part");
+            File.WriteAllText(image+".done","");
+        }catch(IOException ex){Debug.WriteLine(ex.Message);} // Without the marker, the next setup starts over.
+        catch(UnauthorizedAccessException ex){Debug.WriteLine(ex.Message);}
+        finally{arriving=false;}
+    }
+    // Android needs about 35 seconds to boot. Starting it much earlier than that before the
+    // download ends gains nothing, and long waits for data would make Android restart itself.
+    const double Lead=45;
+    static void Stream(LiveImage picture,Archive archive,Archive.Entry entry,DownloadMeter meter,CancellationToken cancel,Action bootable){
+        using(var finished=new ManualResetEvent(false)){
+            var watch=Task.Factory.StartNew(()=>{
+                do{
+                    if(cancel.IsCancellationRequested)return;
+                    if(meter.Remaining()<=Lead){
+                        bootable();
+                        return;
+                    }
+                }while(!finished.WaitOne(500));
+            },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+            try{picture.Fill(2,(from,to,token)=>archive.Open(entry.Start+from,entry.Start+to,2,meter,token),cancel);}
+            catch(RangeUnsupported){throw Errors.Connection.Fail();}
+            catch(InvalidDataException){throw Errors.Unpack.Fail();}
+            finally{finished.Set();watch.Wait();}
+        }
+    }
+    static void WriteProfile(string name){
         string dir=Path.Combine(Avds,name+".avd");
         Directory.CreateDirectory(dir);
         var utf8=new UTF8Encoding(false);

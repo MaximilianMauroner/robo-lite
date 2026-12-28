@@ -127,9 +127,8 @@ partial class Setup : AdaptiveForm {
         page.Controls.Add(state);page.Controls.Add(status);
         work=new WorkProgress((stepText,message,percent)=>{
             if(simple){
-                caption.Text=stepText;
-                meter.Style=percent<0?ProgressBarStyle.Marquee:ProgressBarStyle.Continuous;
-                if(percent>=0)meter.Value=percent;
+                if(!installing)caption.Text=stepText;
+                Measure(percent);
             }
             status.Text=simple?message:stepText+" · "+message;
         });
@@ -154,8 +153,8 @@ partial class Setup : AdaptiveForm {
         foreach(Control c in page.Controls)c.Visible=false;
         BuildGuide();
         var area=Screen.FromPoint(Cursor.Position).WorkingArea;
-        if(area.Width>=Px(1060) && area.Width>area.Height)Adapt(640,420,820,LayoutSetup);
-        else Adapt(540,436,820,LayoutSetup);
+        if(area.Width>=Px(1060) && area.Width>area.Height)Adapt(640,500,820,LayoutSetup);
+        else Adapt(540,516,820,LayoutSetup);
         FormClosing+=(s,e)=>{
             if(launching!=null){
                 e.Cancel=true;
@@ -163,9 +162,21 @@ partial class Setup : AdaptiveForm {
                 Hide();return;
             }
             if(decision!=null)decision.TrySetResult(false);
-            if(working){e.Cancel=true;if(cancellation!=null)cancellation.Cancel();}
+            if(working){e.Cancel=true;if(cancellation!=null)cancellation.Cancel();return;}
+            // Saving Android takes seconds. Show that instead of a frozen window.
+            if(installed!=null && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;SaveAndClose();}
         };
         FormClosed+=(s,e)=>{Cleanup();if(installed!=null)installed.Dispose();};
+    }
+    async void SaveAndClose(){
+        var session=installed;
+        Busy(true);
+        if(!simple)SwitchMode(true);
+        Go(Step.Wait);
+        chosen.Text="Das Fenster schließt sich danach von selbst.";
+        work.Begin(1,1,"Die App wird gespeichert, damit sie nächstes Mal schnell startet.","AndroidStop",null,"Wird geschlossen");
+        try{await Task.Run(()=>session.Dispose());work.Complete();}
+        finally{installed=null;Busy(false);Close();}
     }
     void Busy(bool busy){
         working=busy;
@@ -176,7 +187,9 @@ partial class Setup : AdaptiveForm {
     }
     void CancelTransfer(){
         if(cancellation==null)return;
-        cancelDownload.Enabled=false;status.Text="Bitte warten …";cancellation.Cancel();
+        cancelDownload.Enabled=false;
+        work.Stop();Measure(-1); // no late progress over this message, but a moving bar
+        status.Text="Wird abgebrochen. Bitte warten …";cancellation.Cancel();
     }
     void DownloadMode(bool downloading){
         if(downloading){
@@ -200,11 +213,11 @@ partial class Setup : AdaptiveForm {
             StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,Icon=Icon};
         bool extended=selected==google || (selected==automatic && arm);
         string summary=selected==local?"Für die Verbindung werden die Android-Plattform-Tools von Google benötigt (ca. 8 MB). ADB nur lokal freigeben." :
-            extended?"Android 14 mit Google APIs unterstützt auch viele ARM64-Apps. Download von Google inkl. Emulator und Plattform-Tools ca. 2,0 GB." :
-            "Android 14 ohne Google-Dienste benötigt ca. 1,2 GB Download von Google inkl. Emulator und Plattform-Tools.";
+            extended?"Android 14 mit Google APIs unterstützt auch viele ARM64-Apps. Der einmalige Download von Google umfasst inkl. Emulator und Plattform-Tools ca. 1,7 GB." :
+            "Die App ist für Android gemacht. Damit sie auf diesem PC läuft, lädt Robo-Lite einmalig Android 14 von Google herunter (ca. 0,9 GB, mit Emulator und Plattform-Tools). Spätere Starts brauchen keinen Download.";
         var info=new Label{Text=selected==local?"Lokale Android-Umgebung":extended?"Android 14 mit Google APIs":"Android 14 einrichten",Font=bold};
         dialog.page.Controls.Add(info);
-        var body=new Label{Text=summary+"\n\nGoogle erlaubt das Android SDK nur für die App-Entwicklung. Für die Arbeit beim Kunden brauchst du eine passende Lizenz für eine andere Android-Umgebung. Du kannst sie über einen lokalen ADB-Port verbinden.\n\nFür das App-Fenster wird scrcpy von GitHub geladen (ca. 12 MB). Windows benötigt Virtualisierung und eventuell einen Neustart."};
+        var body=new Label{Text=summary+"\n\nGoogle erlaubt das Android SDK nur für die App-Entwicklung. Für die Arbeit beim Kunden brauchst du eine passende Lizenz für eine andere Android-Umgebung. Du kannst sie über einen lokalen ADB-Port verbinden.\n\nFür das App-Fenster lädt Robo-Lite außerdem das Programm scrcpy von GitHub (ca. 12 MB). Falls Windows noch eine Zusatzfunktion (Virtualisierung) einschalten muss, ist ein Neustart nötig."};
         dialog.page.Controls.Add(body);
         var link=new LinkLabel{Text="Google-Lizenzbedingungen für das Android SDK lesen",LinkColor=teal};
         dialog.page.Controls.Add(link);
@@ -260,10 +273,10 @@ partial class Setup : AdaptiveForm {
         selected=name; arm=false;
         instances.Text=name+"  ▾";
 
-        state.Text=name==automatic ? (Bootstrap.Ready(Bootstrap.Name)?"Android 14 ist eingerichtet und startet bei Bedarf.":"Für die Entwicklung · je nach APK ca. 1,2 GB oder 2,0 GB Download") :
+        state.Text=name==automatic ? (Bootstrap.Ready(Bootstrap.Name)?"Android 14 ist eingerichtet und startet bei Bedarf.":"Für die Entwicklung · je nach APK ca. 0,9 GB oder 1,7 GB Download") :
             name==google ? "Für die Entwicklung · mit ARM64-Unterstützung und Google APIs" :
             name==local ? "Android-Umgebung starten und den lokalen ADB-Port eingeben." :
-            "Entwicklungsprofil · Start im Hintergrund mit 2 CPU-Kernen";
+            "Entwicklungsprofil · Start im Hintergrund mit 2 bis 4 CPU-Kernen";
         ResetApp();Arrange();
     }
     string Target(){
@@ -298,102 +311,138 @@ partial class Setup : AdaptiveForm {
             status.Text=p==null?"Update-Einstellungen gespeichert.":"Update-Einstellungen für diese Einrichtung übernommen.";
         }
     }
+    static bool NeedsDownload(string target){
+        return Bootstrap.Managed(target)?!Bootstrap.Ready(target):Android.Root==null;
+    }
+    // Everything that needs an answer or a restart comes before the long download.
+    async Task<bool> Permitted(string target){
+        if(selected!=local && !Bootstrap.Accelerated()){
+            if(MessageBox.Show(this,"Windows braucht eine weitere Funktion, damit die App läuft. Jetzt die Windows-Hypervisor-Plattform einschalten?\n\nSpeichere zuerst deine Arbeit. Du brauchst Administratorrechte und musst danach den PC neu starten.","Virtualisierung einrichten",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes){
+                status.Text=Errors.Virtualization.Text;return false;
+            }
+            work.Begin(2,4,"Windows schaltet die Funktion ein …");
+            await Task.Run(()=>Bootstrap.EnableHypervisor());
+            status.Text="Starte den PC neu. Öffne danach dieses Programm noch einmal.";return false;
+        }
+        if(NeedsDownload(target) && !HelpWindow(true)){status.Text="Download abgebrochen.";return false;}
+        return true;
+    }
     async Task Install(){
-        invalidFile=false;Busy(true);finish.Visible=false;package=null;status.ForeColor=muted;
-        try{
-            if(installed!=null){await Task.Run(()=>installed.Dispose());installed=null;}
-            work.Begin(1,4,"App-Datei prüfen …");
-            string file=source.Text.Trim().Trim('"');
-            Uri url;
-            settings=draft??UpdateProfile.From("");
-            if(Uri.TryCreate(file,UriKind.Absolute,out url) && url.Scheme=="https"){
-                settings=PresetDownload?Manusa.FirstDownload():draft??UpdateProfile.From(file);
-                Cleanup();
-                temp=file=Path.Combine(Path.GetTempPath(),"RoboLite-"+Guid.NewGuid()+".apk");
-                work.Begin(1,4,"Download vorbereiten …");
-                DownloadMode(true);
-                var report=work.Reporter(cancellation.Token);
-                try{await Task.Run(()=>settings.Download(file,cancellation.Token,true,report));}
-                catch(Exception){
-                    if(!cancellation.IsCancellationRequested)throw;
-                    status.Text="Download abgebrochen.";return;
-                }finally{DownloadMode(false);}
-            } else if(!File.Exists(file) || !file.EndsWith(".apk",StringComparison.OrdinalIgnoreCase))
-                throw Errors.Source.Fail();
-            work.Begin(1,4,"App-Datei prüfen …");
-            file=Path.GetFullPath(file);
-            var info=await Task.Run(()=>Apk.Read(file));
-            string id=info.Package;
-            if(esat || title.Text.Trim()==Manusa.Title)Manusa.CheckPackage(id);
-            if(selected==automatic || selected==google)
-                arm=await Task.Run(()=>Apk.RequiresArm64(file));
-            string display=Target()==Bootstrap.Google?google:Target()==Bootstrap.Name?"Android 14":Target();
-            work.Stop();
-            string question=esat?"Manusa eSAT 2.0 installieren?\n\nVerwende nur Dateien direkt von Manusa. Für den Türzugriff brauchst du eine Profi-Lizenz von Manusa.":simple?"Diese App installieren?\n\n"+id+"\n\nNur installieren, wenn du die Quelle kennst.":"„"+id+"“ auf „"+display+"“ installieren?\n\nFahre nur fort, wenn du der Quelle vertraust.";
-            bool approved=simple && PresetDownload?await ConfirmEsat():MessageBox.Show(this,question,"App installieren",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
-            if(!approved){status.Text="Installation abgebrochen.";return;}
-            work.Begin(2,4,"Android vorbereiten …");
-            string target=Target();
-            bool managed=Bootstrap.Managed(target);
-            if((managed && !Bootstrap.Ready(target)) || (!managed && Android.Root==null)){
-                if(!HelpWindow(true)){status.Text="Download abgebrochen.";return;}
-                DownloadMode(true);
-                try{
-                    var token=cancellation.Token;
-                    var progress=work.Reporter(token);
-                    await Task.Run(()=>Bootstrap.Prepare(target,progress,token));
-                }catch(Exception){
-                    if(!cancellation.IsCancellationRequested)throw;
-                    status.Text="Download abgebrochen.";return;
-                }finally{DownloadMode(false);}
-            }
-            if(selected!=local && !Bootstrap.Accelerated()){
-                if(MessageBox.Show(this,"Windows braucht eine weitere Funktion, damit die App läuft. Jetzt die Windows-Hypervisor-Plattform einschalten?\n\nSpeichere zuerst deine Arbeit. Du brauchst Administratorrechte und musst danach den PC neu starten.","Virtualisierung einrichten",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes){
-                    status.Text=Errors.Virtualization.Text;return;
-                }
-                work.Begin(2,4,"Windows-Funktion wird aktiviert …");
-                await Task.Run(()=>Bootstrap.EnableHypervisor());
-                status.Text="Starte den PC neu. Öffne danach dieses Programm noch einmal.";return;
-            }
-            if(!File.Exists(Bootstrap.WindowExe)){
-                DownloadMode(true);
-                try{
-                    var token=cancellation.Token;
-                    var progress=work.Reporter(token);
-                    await Task.Run(()=>Bootstrap.PrepareWindow(progress,token));
-                }catch(Exception){
-                    if(!cancellation.IsCancellationRequested)throw;
-                    status.Text="Download abgebrochen.";return;
-                }finally{DownloadMode(false);}
-            }
-            work.Begin(3,4,"Android starten …","AndroidStart","Erster Start am Test-PC: ca. 38 Sek.");
-            installed=await Task.Run(()=>new AndroidSession(target));
-            Exception installError=null;
-            try{
-                await Task.Run(()=>installed.Connect(CancellationToken.None));
-                work.Complete();
-                work.Begin(4,4,"App installieren …",id==Manusa.Package?"EsatInstall":"AppInstall",
-                    id==Manusa.Package?"Auf dem Test-PC: ca. 6 Sek.":null);
-                await Task.Run(()=>installed.Install(file,id));
-            }catch(Exception ex){installError=ex;}
-            if(installError!=null){
-                await Task.Run(()=>installed.Dispose());installed=null;
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(installError).Throw();
-            }
-            work.Complete();
-            var existing=UpdateProfile.Load(target,id);
-            if(!title.Modified && existing!=null && !String.IsNullOrWhiteSpace(existing.Title))
-                title.Text=existing.Title;
-            if(draft==null && String.IsNullOrEmpty(settings.Url)){
-                settings=existing??settings;
-                settings.ETag=null;
-            }
-            settings.Target=target;settings.Package=id;settings.Code=info.Code;settings.Version=info.Version;
-            package=id;draft=null;
-            install.Visible=false;finish.Visible=!simple;
-            status.Text="Version "+info.Version+" installiert. Jetzt Verknüpfungen erstellen.";
-        } catch(Exception ex){Error(ex);}
-        finally{work.Stop();Busy(false);Cleanup();}
+        invalidFile=false;Busy(true);BeginTracking();finish.Visible=false;package=null;status.ForeColor=muted;
+        var awake=new KeepAwake();
+        try{await InstallApp();}
+        catch(Exception ex){
+            if(cancellation!=null && cancellation.IsCancellationRequested)status.Text="Einrichtung abgebrochen.";
+            else Error(ex);
+        }
+        installing=false;
+        if(android!=null){
+            // Keep the result visible while a running download or emulator stops.
+            string result=status.Text;
+            if(cancellation!=null)DownloadMode(false);
+            work.Begin(1,1,"Robo-Lite räumt auf …",null,null,"Wird beendet");
+            await android.Discard();
+            android=null;
+            work.Stop();status.Text=result;
+        }
+        if(cancellation!=null)DownloadMode(false);
+        awake.Dispose();
+        work.Stop();Busy(false);Cleanup();
+        if(package!=null){install.Visible=false;finish.Visible=!simple;}
+    }
+    Preparation android;
+    async Task InstallApp(){
+        if(installed!=null){await Task.Run(()=>installed.Dispose());installed=null;}
+        work.Begin(1,4,AppLabel+" wird geprüft …");
+        string file=source.Text.Trim().Trim('"');
+        Uri url;
+        settings=draft??UpdateProfile.From("");
+        // The tested eSAT file is known to run on the smaller Android image.
+        // Prepare that image while the app is still downloading.
+        bool early=PresetDownload && selected==automatic;
+        if(early && !await Permitted(Target()))return;
+        DownloadMode(true);
+        var token=cancellation.Token;
+        if(early)tracked=android=new Preparation(Target(),NeedsDownload(Target()),token);
+        if(Uri.TryCreate(file,UriKind.Absolute,out url) && url.Scheme=="https"){
+            settings=PresetDownload?Manusa.FirstDownload():draft??UpdateProfile.From(file);
+            Cleanup();
+            temp=file=Path.Combine(Path.GetTempPath(),"RoboLite-"+Guid.NewGuid()+".apk");
+            work.Begin(1,4,AppLabel+" wird heruntergeladen …");
+            var show=work.Reporter(token);
+            string label=AppLabel+" wird heruntergeladen";
+            Action<string,int> report=(text,value)=>{
+                appLoaded=Math.Max(appLoaded,value);
+                show(text.Replace("App herunterladen",label),value);
+            };
+            await Task.Run(()=>settings.Download(file,token,true,report));
+        } else if(!File.Exists(file) || !file.EndsWith(".apk",StringComparison.OrdinalIgnoreCase))
+            throw Errors.Source.Fail();
+        work.Begin(1,4,AppLabel+" wird geprüft …");
+        file=Path.GetFullPath(file);
+        var info=await Task.Run(()=>Apk.Read(file));
+        string id=info.Package;
+        if(esat || title.Text.Trim()==Manusa.Title)Manusa.CheckPackage(id);
+        if(selected==automatic || selected==google)
+            arm=await Task.Run(()=>Apk.RequiresArm64(file));
+        appReady=true;
+        string display=Target()==Bootstrap.Google?google:Target()==Bootstrap.Name?"Android 14":Target();
+        work.Stop();
+        string question=esat?"Manusa eSAT 2.0 installieren?\n\nVerwende nur Dateien direkt von Manusa. Für den Türzugriff brauchst du eine Profi-Lizenz von Manusa.":simple?"Diese App installieren?\n\n"+id+"\n\nNur installieren, wenn du die Quelle kennst.":"„"+id+"“ auf „"+display+"“ installieren?\n\nFahre nur fort, wenn du der Quelle vertraust.";
+        bool approved=simple && PresetDownload?await ConfirmEsat():MessageBox.Show(this,question,"App installieren",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+        if(!approved){status.Text="Installation abgebrochen.";return;}
+        token.ThrowIfCancellationRequested();
+        string target=Target();
+        if(android==null){
+            if(!await Permitted(target))return;
+            tracked=android=new Preparation(target,NeedsDownload(target),token);
+        }
+        work.Begin(2,4,android.Fresh?"Android wird heruntergeladen …":"Android startet …");
+        android.Show(work.Reporter(token));
+        AndroidSession session=null;
+        Exception startError=null;
+        try{session=await android.Started;}
+        catch(Exception ex){startError=ex;}
+        if(startError!=null){
+            // A failed download also stops the start. Report the cause, not the consequence.
+            if(!token.IsCancellationRequested)await android.Downloaded;
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(startError).Throw();
+        }
+        android.Show(null);
+        work.Begin(4,4,AppLabel+" wird installiert …",id==Manusa.Package?"EsatInstall":"AppInstall");
+        placing.Start();
+        Exception installError=null;
+        try{await Task.Run(()=>session.Install(file,id));}
+        catch(Exception ex){installError=ex;}
+        appInstalled=installError==null;
+        if(appInstalled)work.Complete();
+        // The last part of Android may still be on its way.
+        // Nothing is called finished before all of it is stored on this PC.
+        if(!android.Downloaded.IsCompleted){
+            work.Begin(2,4,"Der Rest von Android wird heruntergeladen …");
+            android.Show(work.Reporter(token));
+        }
+        await android.Downloaded;
+        android.Show(null);
+        token.ThrowIfCancellationRequested();
+        installed=session;android=null;
+        DownloadMode(false);
+        if(installError!=null){
+            await Task.Run(()=>installed.Dispose());installed=null;
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(installError).Throw();
+        }
+        work.Stop();
+        var existing=UpdateProfile.Load(target,id);
+        if(!title.Modified && existing!=null && !String.IsNullOrWhiteSpace(existing.Title))
+            title.Text=existing.Title;
+        if(draft==null && String.IsNullOrEmpty(settings.Url)){
+            settings=existing??settings;
+            settings.ETag=null;
+        }
+        settings.Target=target;settings.Package=id;settings.Code=info.Code;settings.Version=info.Version;
+        package=id;draft=null;
+        install.Visible=false;finish.Visible=!simple;
+        status.Text="Version "+info.Version+" installiert. Jetzt Verknüpfungen erstellen.";
     }
     void SaveShortcuts(){
         string name=title.Text.Trim();
@@ -434,8 +483,7 @@ partial class Setup : AdaptiveForm {
             caption.Text=name;
             steps.SetStep(launching.Step);
             prompt.Text=launching.Closing?heading+"\n"+message:message;
-            meter.Style=percent<0?ProgressBarStyle.Marquee:ProgressBarStyle.Continuous;
-            if(percent>=0)meter.Value=percent;
+            Measure(percent);
             Arrange();
         });
         Go(Step.Wait);
@@ -460,6 +508,7 @@ partial class Setup : AdaptiveForm {
     static void Run(string[] args){
         Thread.CurrentThread.CurrentUICulture=new System.Globalization.CultureInfo("de-AT");
         ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
+        ServicePointManager.DefaultConnectionLimit=12; // .NET Framework allows only two by default
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException+=(sender,e)=>MessageBox.Show(Errors.Describe(e.Exception).Text,
             Bootstrap.Product,MessageBoxButtons.OK,MessageBoxIcon.Warning);

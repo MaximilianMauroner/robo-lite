@@ -9,7 +9,7 @@ using System.Windows.Forms;
 // do not provide a reliable percentage.
 sealed class WorkProgress : IDisposable {
     readonly Action<string,string,int> render;
-    readonly Stopwatch clock=new Stopwatch();
+    readonly Stopwatch clock=new Stopwatch(),stage=new Stopwatch(),news=new Stopwatch();
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=1000};
     string heading,message,timing,reference;
     int generation,percent;
@@ -32,26 +32,47 @@ sealed class WorkProgress : IDisposable {
         }
         generation++;
         heading=caption??("Schritt "+number+" von "+total);
+        stage.Restart();clock.Reset();
         Show(task,-1);
     }
     public void Complete(){
         if(timing!=null){
             try{
                 Directory.CreateDirectory(Bootstrap.Folder);
-                File.WriteAllText(timing,Math.Ceiling(clock.Elapsed.TotalSeconds).ToString(CultureInfo.InvariantCulture));
+                File.WriteAllText(timing,Math.Ceiling(stage.Elapsed.TotalSeconds).ToString(CultureInfo.InvariantCulture));
             }catch(IOException){}catch(UnauthorizedAccessException){}
         }
         Stop();
     }
     public void Show(string task,int value){
-        if(task!=message || !clock.IsRunning)clock.Restart();
+        if((task!=message && timing==null) || !clock.IsRunning)clock.Restart();
         message=task;percent=value;
-        timer.Enabled=value<0;
+        news.Restart();
+        timer.Enabled=true;
         Draw();
     }
+    // A byte count that stops moving looks like a crash. Say that Robo-Lite is still at it.
+    internal static string Stalled(string message,long seconds){
+        int line=message.IndexOf('\n');
+        return (line<0?message:message.Substring(0,line))+"\nSeit "+Duration(seconds)+" kommt nichts an. Robo-Lite versucht es weiter.";
+    }
+    internal static string Offline(int seconds){
+        return "Das Internet ist gerade unterbrochen.\nRobo-Lite versucht es in "+seconds+" Sek. wieder. Du musst nichts tun.";
+    }
+    // Coarse on purpose: an exact countdown that jumps around is harder to trust.
+    internal static string Roughly(long seconds){
+        if(seconds<=15)return "Der Download dauert noch ein paar Sekunden";
+        if(seconds<=40)return "Der Download dauert noch etwa eine halbe Minute";
+        long minutes=Math.Max(1,(seconds+30)/60);
+        return "Der Download dauert noch etwa "+(minutes==1?"1 Minute":minutes+" Minuten");
+    }
     void Draw(){
+        if(percent>=0 && percent<100 && news.Elapsed.TotalSeconds>=4){
+            render(heading,Stalled(message,(long)news.Elapsed.TotalSeconds),-1);
+            return;
+        }
         var time=clock.Elapsed;
-        string elapsed=time.TotalSeconds<1?"":" · seit "+Duration((long)time.TotalSeconds);
+        string elapsed=time.TotalSeconds<5?"":" · seit "+Duration((long)time.TotalSeconds);
         if(reference!=null)elapsed+="\n"+reference;
         string suffix=percent<0?elapsed:" · "+percent+" %";
         int line=message.IndexOf('\n');
@@ -64,18 +85,18 @@ sealed class WorkProgress : IDisposable {
             if(current==generation && !token.IsCancellationRequested)Show(text,value);
         },null);
     }
-    public void Stop(){generation++;timer.Stop();clock.Reset();}
+    public void Stop(){generation++;timer.Stop();clock.Reset();stage.Reset();news.Reset();}
     public void Dispose(){Stop();timer.Dispose();}
     public static void Transfer(Action<string,int> report,string label,long bytes,long total,long offset,long ms){
         if(report==null)return;
         var culture=CultureInfo.GetCultureInfo("de-AT");
-        string size=(bytes/1000000d).ToString("0.0",culture);
-        if(total>0)size+=" von "+(total/1000000d).ToString("0.0",culture);
         string eta="";
         if(total>bytes && bytes>offset && ms>=750){
             long seconds=(long)Math.Ceiling((total-bytes)*(ms/1000d)/(bytes-offset));
-            eta="\nNoch ca. "+Duration(seconds);
+            eta="\n"+Roughly(seconds);
         }
-        report(label+" · "+size+" MB"+eta,total>0?(int)Math.Min(100,bytes*100/total):-1);
+        // Without a known size there is no percentage. Show that something arrives.
+        string size=total>0?"":" · "+(bytes/1000000d).ToString("0.0",culture)+" MB";
+        report(label+size+eta,total>0?(int)Math.Min(100,bytes*100/total):-1);
     }
 }

@@ -17,6 +17,162 @@ class ErrorsTest {
         catch(Exception ex){Expect(code,Errors.Describe(ex));return;}
         throw new Exception("Missing error "+code);
     }
+    // A pinned archive must unpack exactly, in any arrival order, and reject changed bytes.
+    static void ArchiveTests(string local){
+        var random=new Random(7);
+        var big=new byte[300000];random.NextBytes(big);
+        for(int i=0;i<200000;i++)big[i]=(byte)(i/1000);
+        var packed=new MemoryStream();
+        using(var deflate=new System.IO.Compression.DeflateStream(packed,CompressionMode.Compress,true))deflate.Write(big,0,big.Length);
+        var body=packed.ToArray();
+        // Layout: 10 unused bytes, the packed file, 5 unused bytes, a stored file.
+        var raw=new byte[10+body.Length+5+4];
+        Buffer.BlockCopy(body,0,raw,10,body.Length);
+        int text=10+body.Length+5;
+        raw[text]=(byte)'d';raw[text+1]=(byte)'o';raw[text+2]=(byte)'o';raw[text+3]=(byte)'r';
+        var ranges=new List<string>();
+        for(int at=10;at<raw.Length;at+=20000){
+            int size=Math.Min(20000,raw.Length-at);
+            using(var sha=System.Security.Cryptography.SHA256.Create())
+                ranges.Add(at+"|"+size+"|"+BitConverter.ToString(sha.ComputeHash(raw,at,size)).Replace("-",""));
+        }
+        var files=new[]{"top/sub/big.bin|10|"+body.Length+"|"+big.Length+"|8","top/empty|"+text+"|0|0|0","top/door.txt|"+text+"|4|4|0"};
+        var archive=new Archive("test",raw.Length,files,ranges.ToArray());
+        int calls=0;
+        Func<Archive.Part,System.Threading.CancellationToken,byte[]> fetch=(part,token)=>{
+            System.Threading.Thread.Sleep(System.Threading.Interlocked.Increment(ref calls)%3*15);
+            var data=new byte[part.Size];Buffer.BlockCopy(raw,(int)part.Start,data,0,part.Size);
+            if(!Archive.Valid(data,part.Hash))throw Errors.Integrity.Fail();
+            return data;
+        };
+        var folder=Path.Combine(local,"archive");
+        archive.Unpack(folder,3,fetch,System.Threading.CancellationToken.None);
+        var result=File.ReadAllBytes(Path.Combine(folder,"top","sub","big.bin"));
+        if(!System.Linq.Enumerable.SequenceEqual(result,big) || calls!=ranges.Count ||
+            new FileInfo(Path.Combine(folder,"top","empty")).Length!=0 ||
+            File.ReadAllText(Path.Combine(folder,"top","door.txt"))!="door")throw new Exception("Parallel unpack");
+        raw[40000]^=1;
+        Throws(36,()=>archive.Unpack(folder+"2",3,fetch,System.Threading.CancellationToken.None));
+        raw[40000]^=1;
+        using(var stop=new System.Threading.CancellationTokenSource()){
+            stop.Cancel();
+            try{archive.Unpack(folder+"3",3,fetch,stop.Token);throw new Exception("Not cancelled");}
+            catch(OperationCanceledException){}
+        }
+        // The original failure wins over the cancellation it causes elsewhere.
+        Throws(29,()=>Bootstrap.Together(System.Threading.CancellationToken.None,
+            token=>{throw Errors.Incomplete.Fail();},
+            token=>{token.WaitHandle.WaitOne(5000);token.ThrowIfCancellationRequested();}));
+        if(Packages.Emulator.Bytes>=Packages.Emulator.Length/3 || Packages.Android14.Bytes>Packages.Android14.Length)
+            throw new Exception("Package pins");
+        if(AndroidSession.CoresFor(2)!=2 || AndroidSession.CoresFor(4)!=2 || AndroidSession.CoresFor(8)!=4 || AndroidSession.CoresFor(16)!=4)
+            throw new Exception("Android cores");
+        checks+=5;
+    }
+    // Reads of missing blocks wait, move their segment to the front and return exact data.
+    static void LiveImageTests(string local){
+        const int count=6,each=40000;
+        var image=new byte[count*each];new Random(11).NextBytes(image);
+        var packed=new MemoryStream();
+        var rows=new List<string>();
+        for(int i=0;i<count;i++){
+            rows.Add(packed.Length+"|"+i*each+"|"+i);
+            // One stored block for each segment. Only the last one ends the stream.
+            packed.WriteByte((byte)(i==count-1?1:0));
+            packed.WriteByte(each&255);packed.WriteByte(each>>8);
+            packed.WriteByte((byte)(255-(each&255)));packed.WriteByte((byte)(255-(each>>8)));
+            packed.Write(image,i*each,each);
+        }
+        var body=packed.ToArray();
+        string path=Path.Combine(local,"live.img"),holder=Path.Combine(local,"holder.img");
+        var order=new List<long>();
+        var asked=new System.Threading.ManualResetEvent(false);
+        LiveImage.Create(path,image.Length);
+        using(var live=new LiveImage(path,body.Length,image.Length,rows.ToArray())){
+            int port=live.Serve();
+            LiveImage.Placeholder(holder,image.Length,port);LiveImage.Stamp(path);
+            if(new FileInfo(holder).Length!=Math.Max(image.Length,3*65536) && new FileInfo(holder).Length!=image.Length)throw new Exception("Placeholder size");
+            if(File.GetLastWriteTimeUtc(holder)!=File.GetLastWriteTimeUtc(path))throw new Exception("Placeholder date");
+            var fill=System.Threading.Tasks.Task.Run(()=>live.Fill(1,(from,to,token)=>{
+                lock(order)order.Add(from);
+                asked.WaitOne(5000);
+                return new MemoryStream(body,(int)from,(int)(to-from));
+            },System.Threading.CancellationToken.None));
+            using(var client=new System.Net.Sockets.TcpClient("127.0.0.1",port)){
+                var net=client.GetStream();net.ReadTimeout=10000;
+                Func<int,byte[]> read=n=>{var b=new byte[n];for(int at=0,k;at<n;at+=k)if((k=net.Read(b,at,n-at))==0)throw new Exception("Closed");return b;};
+                if(System.Text.Encoding.ASCII.GetString(read(152),0,8)!="NBDMAGIC")throw new Exception("Greeting");
+                // Across the border of the last two segments, while the first is still blocked.
+                int offset=(count-1)*each-1000;
+                Action<int,int> ask=(at,n)=>net.Write(new byte[]{0x25,0x60,0x95,0x13,0,0,0,0,1,2,3,4,5,6,7,8,0,0,0,0,
+                    (byte)(at>>24),(byte)(at>>16),(byte)(at>>8),(byte)at,(byte)(n>>24),(byte)(n>>16),(byte)(n>>8),(byte)n},0,28);
+                ask(offset,3000);
+                System.Threading.Thread.Sleep(300);
+                if(net.DataAvailable)throw new Exception("Answered before the data arrived");
+                asked.Set();
+                var head=read(16);var data=read(3000);
+                if(head[7]!=0 || head[8]!=1 || head[15]!=8)throw new Exception("Reply");
+                for(int i=0;i<3000;i++)if(data[i]!=image[offset+i])throw new Exception("Live data");
+                if(order.Count<2 || order[1]!=long.Parse(rows[count-2].Split('|')[0]))throw new Exception("Waiting read was not preferred");
+                ask(image.Length-10,20);
+                if(read(16)[7]!=22)throw new Exception("Read past the end");
+            }
+            fill.Wait();
+        }
+        if(!System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes(path),image))throw new Exception("Finished image");
+        long last=-1;
+        foreach(string row in Packages.Android14Live){
+            long at=long.Parse(row.Split('|')[0]);
+            if(at<=last)throw new Exception("Segment order");
+            last=at;
+        }
+        checks+=5;
+    }
+    // A dropped or damaged part is fetched again. Refused ranges and missing files are not.
+    static void ReconnectTests(){
+        var data=new byte[50000];new Random(3).NextBytes(data);
+        string hash;
+        using(var sha=System.Security.Cryptography.SHA256.Create())hash=BitConverter.ToString(sha.ComputeHash(data,1000,40000)).Replace("-","");
+        var free=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);free.Start();
+        int port=((IPEndPoint)free.LocalEndpoint).Port;free.Stop();
+        using(var server=new HttpListener()){
+            server.Prefixes.Add("http://localhost:"+port+"/");server.Start();
+            int flaky=0,missing=0;
+            string range=null;
+            var thread=new System.Threading.Thread(()=>{
+                try{
+                    while(true){
+                        var c=server.GetContext();
+                        string path=c.Request.Url.AbsolutePath;
+                        if(path=="/missing"){missing++;c.Response.StatusCode=404;c.Response.Close();continue;}
+                        if(path=="/whole"){c.Response.Close(data,false);continue;}
+                        range=c.Request.Headers["Range"];
+                        flaky++;
+                        c.Response.StatusCode=206;
+                        c.Response.ContentLength64=40000;
+                        var part=new byte[40000];Buffer.BlockCopy(data,1000,part,0,40000);
+                        if(flaky==1){c.Response.OutputStream.Write(part,0,20000);c.Response.OutputStream.Flush();c.Response.Abort();continue;}
+                        if(flaky==2)part[7]^=1;
+                        c.Response.Close(part,false);
+                    }
+                }catch(HttpListenerException){}catch(ObjectDisposedException){}
+            }){IsBackground=true};
+            thread.Start();
+            string last="";
+            var meter=new DownloadMeter((m,v)=>last=m,"Test");meter.Expect(40000);
+            var want=new Archive.Part{Start=1000,Size=40000,Hash=hash};
+            Func<string,byte[]> get=path=>Archive.Fetch(new Uri("http://localhost:"+port+path),want,meter,System.Threading.CancellationToken.None);
+            var result=get("/flaky");
+            if(flaky!=3 || range!="bytes=1000-40999" || !Archive.Valid(result,hash) || !last.Contains("gespeichert"))
+                throw new Exception("Reconnect "+flaky+" "+range+" "+last);
+            bool refused=false;
+            try{get("/whole");}catch(RangeUnsupported){refused=true;}
+            if(!refused)throw new Exception("Range fallback");
+            Throws(22,()=>get("/missing"));
+            if(missing!=1)throw new Exception("Missing file retried");
+            checks+=3;
+        }
+    }
     static void Main(){
         var local=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(local);
@@ -80,7 +236,10 @@ class ErrorsTest {
                 throw new Exception("Resume validation");
             string eta=null;
             WorkProgress.Transfer((msg,value)=>{if(value==50)eta=msg;},"Test",5000000,10000000,0,3000);
-            if(eta==null || !eta.Contains("Noch ca. 3 Sek."))throw new Exception("Download time");
+            if(eta==null || eta!="Test\nDer Download dauert noch ein paar Sekunden")throw new Exception("Download time");
+            if(WorkProgress.Roughly(30)!="Der Download dauert noch etwa eine halbe Minute" || WorkProgress.Roughly(50)!="Der Download dauert noch etwa 1 Minute" || WorkProgress.Roughly(100)!="Der Download dauert noch etwa 2 Minuten")throw new Exception("Rounded time");
+            string stalled=WorkProgress.Stalled("Android wird heruntergeladen\nNoch etwa 1 Minute",7);
+            if(!stalled.StartsWith("Android wird heruntergeladen\n") || !stalled.Contains("7 Sek.") || stalled.Contains("Minute"))throw new Exception("Stalled download");
             var owned=Path.Combine(local,"owned");
             var files=Directory.CreateDirectory(Path.Combine(owned,"Android","emulator"));
             File.WriteAllText(Path.Combine(files.FullName,"test"),"managed");
@@ -101,6 +260,8 @@ class ErrorsTest {
             if(UpdateProfile.Slow(1,1999) || UpdateProfile.Slow(262144,2000) ||
                !UpdateProfile.Slow(262143,2000) || !UpdateProfile.Slow(1024,5000))
                 throw new Exception("Speed threshold");
+            if(Transfer.GivesUp(true,true) || !Transfer.GivesUp(true,false) || Transfer.GivesUp(false,false))
+                throw new Exception("First download must not give up");
             checks+=5;
             var source=UpdateProfile.From("https://example.org/eSAT.apk");
             if(!source.Check || source.Automatic || source.Validate().Host!="example.org")
@@ -112,6 +273,9 @@ class ErrorsTest {
             Directory.CreateDirectory(Path.Combine(local,"RoboLite"));
             if(Bootstrap.StorageId(local)!="RoboLite")throw new Exception("Existing Robo-Lite install");
             checks+=3;
+            ArchiveTests(local);
+            LiveImageTests(local);
+            ReconnectTests();
         }finally{Directory.Delete(local,true);}
         var ids=new HashSet<int>();
         foreach(var field in typeof(Errors).GetFields(BindingFlags.Static|BindingFlags.Public)){
