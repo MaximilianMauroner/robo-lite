@@ -48,17 +48,9 @@ static class Bootstrap {
     static bool Unfinished(string name){return File.Exists(SystemImage(name)+".part") && !File.Exists(SystemImage(name)+".done");}
     static volatile LiveImage live;
     static volatile bool arriving;
-    // Writing the complete image to disk can take a while. Setup continues, closing waits.
-    static Task writing;
-    static void Written(){
-        var task=writing;
-        if(task!=null)task.Wait();
-        writing=null;
-    }
     public static bool Arriving {get{return arriving;}}
     // Put the finished image in place. Only call this while the emulator is not running.
     public static bool Settle(string name){
-        Written();
         string image=SystemImage(name);
         if(!File.Exists(image+".done"))return true;
         if(live!=null){live.Dispose();live=null;}
@@ -74,12 +66,13 @@ static class Bootstrap {
     }
     // An interrupted first setup leaves an image with gaps and a profile without apps.
     public static void Discard(string name){
-        Written();
         if(!Unfinished(name))return;
         if(live!=null){live.Dispose();live=null;}
         string profile=Path.Combine(Avds,name+".avd");
         Remove(profile);
-        File.Delete(Path.Combine(Avds,name+".ini"));
+        // The folder itself is missing when setup was cancelled early.
+        string ini=Path.Combine(Avds,name+".ini");
+        if(File.Exists(ini))File.Delete(ini);
         Remove(Path.GetDirectoryName(SystemImage(name)));
     }
     // A stopped emulator can hold its files for another moment.
@@ -203,6 +196,12 @@ static class Bootstrap {
             WindowSize,"c605b06a5875f54dcceecc499dcee0eca0e3102ecfacf738660c12dbcbdc78d4",
             WindowFolder,"scrcpy.exe","App-Fenster (scrcpy)",progress,cancel);
     }
+    // Only one window may set Android up. Another one would take the unfinished image for a leftover.
+    public static FileStream Reserve(){
+        Directory.CreateDirectory(Root);
+        try{return File.Open(Path.Combine(Root,"Einrichtung.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
+        catch(IOException){throw Errors.ProfileBusy.Fail();}
+    }
     // Downloads everything. Calls bootable() as soon as Android can already be started.
     public static void Prepare(string name,Action<string,int> progress,CancellationToken cancel,Action bootable=null){
         Directory.CreateDirectory(Root);
@@ -240,6 +239,10 @@ static class Bootstrap {
                 var entry=archive.Find(system);
                 var picture=new LiveImage(SystemImage(name)+".part",entry.Packed,entry.Size,Packages.Android14Live);
                 try{
+                    // Android's reads wait on pool threads. A small tablet starts with too few of them.
+                    int workers,ports;
+                    ThreadPool.GetMinThreads(out workers,out ports);
+                    ThreadPool.SetMinThreads(Math.Max(workers,48),ports);
                     int port=picture.Serve();
                     Together(cancel,
                         token=>{
@@ -260,7 +263,9 @@ static class Bootstrap {
                     live=picture;
                     arriving=true;
                     Stream(picture,archive,entry,meter,cancel,bootable);
-                    writing=Task.Factory.StartNew(()=>Finish(SystemImage(name)),CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+                    // Setup may only report success once the image is safely stored.
+                    progress("Android wird gespeichert …",-1);
+                    Finish(SystemImage(name));
                     return;
                 }catch(Exception){arriving=false;picture.Dispose();live=null;throw;}
             }
@@ -274,6 +279,7 @@ static class Bootstrap {
                 token=>Place("emulator","emulator.exe",(work,unpack)=>Packages.Emulator.Unpack(unpack,2,meter,token),token),
                 token=>Place(image,"system.img",(work,unpack)=>archive.Unpack(unpack,4,meter,token),token));
         }catch(RangeUnsupported){
+            Discard(name); // An empty placeholder must not pass for a downloaded image.
             // Networks that strip byte ranges still get the complete, verified archives.
             Package(tools,toolsSize,toolsHash,"platform-tools","adb.exe","Plattform-Tools",progress,cancel);
             Package("emulator-windows_x64-16970787.zip",456613348,"d069eab462ea1da4a18e21b0887c4f95ea240ffba26a1760db056a6f1b0c0338","emulator","emulator.exe","Emulator",progress,cancel);
@@ -285,13 +291,17 @@ static class Bootstrap {
     }
     // The marker must not reach the disk before the data it vouches for.
     static void Finish(string image){
-        try{
-            using(var file=new FileStream(image+".part",FileMode.Open,FileAccess.ReadWrite,FileShare.ReadWrite))file.Flush(true);
-            LiveImage.Stamp(image+".part");
-            File.WriteAllText(image+".done","");
-        }catch(IOException ex){Debug.WriteLine(ex.Message);} // Without the marker, the next setup starts over.
-        catch(UnauthorizedAccessException ex){Debug.WriteLine(ex.Message);}
-        finally{arriving=false;}
+        for(int i=0;;i++){
+            try{
+                using(var file=new FileStream(image+".part",FileMode.Open,FileAccess.ReadWrite,FileShare.ReadWrite))file.Flush(true);
+                LiveImage.Stamp(image+".part");
+                File.WriteAllText(image+".done","");
+                break;
+            }catch(IOException){if(i==20)throw;} // For example a virus scanner reading the new file.
+            catch(UnauthorizedAccessException){if(i==20)throw;}
+            Thread.Sleep(250);
+        }
+        arriving=false;
     }
     // Android needs about 35 seconds to boot. Starting it much earlier than that before the
     // download ends gains nothing, and long waits for data would make Android restart itself.

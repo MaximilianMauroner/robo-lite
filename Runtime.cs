@@ -92,7 +92,7 @@ sealed class AndroidSession : IDisposable {
                 lease=File.Open(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
                 break;
             }catch(IOException){
-                if(!managed || !cancel.CanBeCanceled || timer.Elapsed.TotalSeconds>40 ||
+                if(!managed || !cancel.CanBeCanceled || timer.Elapsed.TotalSeconds>SaveSeconds+30 ||
                    (timer.ElapsedMilliseconds>500 && !File.Exists(Closing)))
                     throw Errors.ProfileBusy.Fail();
                 if(progress!=null && File.Exists(Closing)){
@@ -153,7 +153,8 @@ sealed class AndroidSession : IDisposable {
         bool quick=false;
         if(managed && serial==null){
             previousSnapshot=File.GetLastWriteTimeUtc(Snapshot);
-            quick=Resumable;
+            cores=SavedCores();
+            quick=cores>0;
             File.Delete(ReadyMarker);
         }
         try{Boot(cancel,quick,progress);}
@@ -175,23 +176,34 @@ sealed class AndroidSession : IDisposable {
     string ReadyMarker {get{return Path.Combine(Bootstrap.Avds,target+".avd",Bootstrap.Id+".ready");}}
     string Closing {get{return Path.Combine(Bootstrap.Avds,target+".avd",Bootstrap.Id+".closing");}}
     // Only a session saved by a clean shutdown can be restored in seconds.
-    public bool Resumable {get{
+    public bool Resumable {get{return SavedCores()>0;}}
+    // Android's CPU count is part of a saved session, so resume with the same one. 0 means no usable session.
+    int SavedCores(){
         try{
-            return managed && File.Exists(ReadyMarker) && File.Exists(Snapshot) && !File.Exists(DirtyRam)
-                && File.ReadAllText(ReadyMarker)==Marker(File.GetLastWriteTimeUtc(Snapshot));
-        }catch(IOException){return false;}
-    }}
-    // Android's CPU count is part of a saved session. Change both together.
-    static string Marker(DateTime snapshot){return snapshot.Ticks+"/"+Cores;}
+            if(!managed || !File.Exists(ReadyMarker) || !File.Exists(Snapshot) || File.Exists(DirtyRam))return 0;
+            return CoresIn(File.ReadAllText(ReadyMarker),File.GetLastWriteTimeUtc(Snapshot).Ticks);
+        }catch(IOException){return 0;}
+    }
+    // Up to 0.0.4 the marker held no CPU count and Android always had two. Those sessions must be
+    // resumed: that version did not write apps and data to Android's disk before closing.
+    internal static int CoresIn(string marker,long snapshot){
+        string ticks=snapshot.ToString();
+        if(marker==ticks)return 2;
+        int count;
+        return marker.StartsWith(ticks+"/",StringComparison.Ordinal) && Int32.TryParse(marker.Substring(ticks.Length+1),out count)
+            && count>=2 && count<=4 ? count : 0;
+    }
+    int cores;
     internal static int CoresFor(int logical){return Math.Max(2,Math.Min(4,logical/2));}
     static int Cores {get{return CoresFor(Environment.ProcessorCount);}}
     void Boot(CancellationToken cancel,bool quick,Action<string,int> progress){
         cancel.ThrowIfCancellationRequested();
         if(serial==null){
+            if(!quick)cores=Cores;
             var player=Path.Combine(root,"emulator","emulator.exe");
             // The emulator raises 1536 MB to its own minimum of 2560 MB for Android 14.
             // Forcing less with "-qemu -m" makes saved sessions impossible to restore.
-            var start=new ProcessStartInfo(player,"-avd "+target+" -cores "+Cores+" -memory 1536 -no-boot-anim -no-window"){
+            var start=new ProcessStartInfo(player,"-avd "+target+" -cores "+cores+" -memory 1536 -no-boot-anim -no-window"){
                 UseShellExecute=false,CreateNoWindow=true};
             if(managed){
                 if(!quick)start.Arguments+=" -no-snapshot-load";
@@ -247,9 +259,11 @@ sealed class AndroidSession : IDisposable {
     public long Version(string package){
         if(!Regex.IsMatch(package,@"\A[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+\z"))
             throw Errors.PackageId.Fail();
-        var match=Regex.Match(Adb("-s "+serial+" shell dumpsys package "+package),@"(?m)^\s*versionCode=(\d+)\b");
+        // Android can still list the version of an app whose files are gone. Only "pm path" tells.
+        string answer=Adb("-s "+serial+" shell \"pm path "+package+"; dumpsys package "+package+"\"");
+        var match=Regex.Match(answer,@"(?m)^\s*versionCode=(\d+)\b");
         long code;
-        if(!match.Success || !long.TryParse(match.Groups[1].Value,out code))
+        if(!answer.StartsWith("package:",StringComparison.Ordinal) || !match.Success || !long.TryParse(match.Groups[1].Value,out code))
             throw Errors.NotInstalled.Fail();
         return code;
     }
@@ -281,7 +295,7 @@ sealed class AndroidSession : IDisposable {
         while(!started.WaitForExit(100) && !Saved && timer.Elapsed.TotalSeconds<SaveSeconds){}
         // The emulator sometimes hangs for 20 seconds after saving. It has nothing left to write.
         started.WaitForExit(3000);
-        if(Saved)File.WriteAllText(ReadyMarker,Marker(File.GetLastWriteTimeUtc(Snapshot)));
+        if(Saved)File.WriteAllText(ReadyMarker,File.GetLastWriteTimeUtc(Snapshot).Ticks+"/"+cores);
     }
     void Stop(bool save){
         // Never stop an externally supplied or already-running Android instance.

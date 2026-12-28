@@ -162,7 +162,7 @@ partial class Setup : AdaptiveForm {
                 Hide();return;
             }
             if(decision!=null)decision.TrySetResult(false);
-            if(working){e.Cancel=true;if(cancellation!=null)cancellation.Cancel();return;}
+            if(working){e.Cancel=true;if(cancellation!=null && !committed)cancellation.Cancel();return;}
             // Saving Android takes seconds. Show that instead of a frozen window.
             if(installed!=null && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;SaveAndClose();}
         };
@@ -185,8 +185,14 @@ partial class Setup : AdaptiveForm {
             if(c is Button && c!=cancelDownload)c.Enabled=!busy;
         source.ReadOnly=title.ReadOnly=port.ReadOnly=busy;
     }
+    // Android cannot stop half way through an installation. That takes a few seconds.
+    bool committed;
+    void Commit(bool on){
+        committed=on;
+        back.Enabled=cancelDownload.Enabled=!on;
+    }
     void CancelTransfer(){
-        if(cancellation==null)return;
+        if(cancellation==null || committed)return;
         cancelDownload.Enabled=false;
         work.Stop();Measure(-1); // no late progress over this message, but a moving bar
         status.Text="Wird abgebrochen. Bitte warten …";cancellation.Cancel();
@@ -411,9 +417,11 @@ partial class Setup : AdaptiveForm {
         android.Show(null);
         work.Begin(4,4,AppLabel+" wird installiert …",id==Manusa.Package?"EsatInstall":"AppInstall");
         placing.Start();
+        Commit(true);
         Exception installError=null;
         try{await Task.Run(()=>session.Install(file,id));}
         catch(Exception ex){installError=ex;}
+        Commit(false);
         appInstalled=installError==null;
         if(appInstalled)work.Complete();
         // The last part of Android may still be on its way.
@@ -423,8 +431,9 @@ partial class Setup : AdaptiveForm {
             android.Show(work.Reporter(token));
         }
         await android.Downloaded;
+        // From here on the app is installed and complete. A late "cancel" must not claim otherwise.
         android.Show(null);
-        token.ThrowIfCancellationRequested();
+        android.Release();
         installed=session;android=null;
         DownloadMode(false);
         if(installError!=null){

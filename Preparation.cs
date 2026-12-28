@@ -22,12 +22,16 @@ sealed class Preparation {
     int loaded;
     public int Loaded {get{return loaded;}}
     readonly string name;
+    volatile FileStream reserved;
+    // Setup is complete. Others may set up apps again.
+    public void Release(){if(reserved!=null)reserved.Dispose();reserved=null;}
     public Preparation(string target,bool download,CancellationToken cancel){
         stop=CancellationTokenSource.CreateLinkedTokenSource(cancel);
         var token=stop.Token;
         Fresh=download;name=target;
         Downloaded=Task.Run(()=>{
             try{
+                if(download)reserved=Bootstrap.Reserve();
                 if(download)Bootstrap.Prepare(target,(text,value)=>{loaded=Math.Max(loaded,value);Report(text,value);},token,()=>bootable.TrySetResult(true));
                 Bootstrap.PrepareWindow(Report,token);
                 lock(gate)message=null;
@@ -89,9 +93,11 @@ sealed class Preparation {
             await Task.Run(()=>session.Dispose());
         }catch(Exception){ /* The original problem is already on screen. */ }
         try{await Downloaded;}catch(Exception){ /* As above. */ }
-        try{await Task.Run(()=>Bootstrap.Discard(name));}
+        // Without the reservation the unfinished image belongs to another window.
+        try{if(reserved!=null)await Task.Run(()=>Bootstrap.Discard(name));}
         catch(IOException){ /* The next setup removes the incomplete image. */ }
         catch(UnauthorizedAccessException){ /* As above. */ }
+        Release();
         stop.Dispose();
     }
 }
