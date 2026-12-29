@@ -166,7 +166,12 @@ sealed class AndroidSession : IDisposable {
         }
         // A saved session is used up once Android resumes it, and it may hold the only copy of an app
         // or a login. Never interrupt that. It takes seconds, then closing saves it again.
-        try{Boot(quick?CancellationToken.None:cancel,quick,progress);}
+        // Someone who opens the app again meanwhile waits for it, as after closing.
+        try{
+            using(quick?cancel.Register(MarkClosing):default(CancellationTokenRegistration))
+                Boot(quick?CancellationToken.None:cancel,quick,progress);
+            if(legacy)Flush(); // From now on the disk has everything, too.
+        }
         catch(IOException){
             if(!quick || started==null)throw;
             cancel.ThrowIfCancellationRequested();
@@ -338,14 +343,16 @@ sealed class AndroidSession : IDisposable {
             finally{if(job!=null)job.Dispose();job=null;started.Dispose();started=null;}
         }
     }
+    FileStream closing;
+    void MarkClosing(){
+        if(closing!=null)return;
+        try{closing=new FileStream(Closing,FileMode.Create,FileAccess.Write,FileShare.Read,1,FileOptions.DeleteOnClose);}
+        catch(IOException){}
+        catch(UnauthorizedAccessException){}
+    }
     public void Dispose(){
-        FileStream closing=null;
         try{
-            if(managed && started!=null){
-                try{closing=new FileStream(Closing,FileMode.Create,FileAccess.Write,FileShare.Read,1,FileOptions.DeleteOnClose);}
-                catch(IOException){}
-                catch(UnauthorizedAccessException){}
-            }
+            if(managed && started!=null)MarkClosing();
             Stop(connected);
             if(managed)Bootstrap.Settle(target);
         }finally{

@@ -180,7 +180,7 @@ sealed class AppWindow {
         if(display<=0)return;
         await Task.Run(()=>{
             try{session.Launch(package,display);}
-            catch(IOException ex){Debug.WriteLine(ex.Message);failed();}
+            catch(Exception ex){Debug.WriteLine(ex.Message);failed();}
         }).ConfigureAwait(false);
     }
     async Task ShowApp(bool silent,bool software){
