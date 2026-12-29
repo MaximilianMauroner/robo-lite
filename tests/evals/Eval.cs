@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -97,6 +98,9 @@ static class Eval {
             timer.Start();
         }
         Set("window",-1);Set("app",-1);
+        // Only a fresh emulator proves that the session was saved.
+        foreach(var p in Process.GetProcessesByName("qemu-system-x86_64").Concat(Process.GetProcessesByName("qemu-system-x86_64-headless")))
+            using(p)if(Inside(p,Bootstrap.Root))Set("left running",true);
         var user=new Thread(()=>{try{User(fault,at,ended);}catch(Exception ex){Set("harness",ex.Message);}}){IsBackground=true};
         user.Start();
         AppWindow.RunShortcut(Bootstrap.Name,Manusa.Package,Manusa.Title);
@@ -112,13 +116,18 @@ static class Eval {
         }
         if(late)while(!OnScreen())if(ended.WaitOne(200))return;
         if(early || late){
+            if(late)Note();
             Thread.Sleep(at);
             var before=Mirrors();
             Set("armed",Run("reconnect").Contains("reconnecting"));
-            Thread.Sleep(700);
-            if(fault.StartsWith("drop-close")){Close(ended);return;}
-            // The window that lost its connection stays for two seconds.
-            while(Mirrors().Exists(before.Contains) && Now<120)if(ended.WaitOne(50))return;
+            if(fault.StartsWith("drop-close")){
+                // Whatever the user can see now: the frozen window or the notice about reconnecting.
+                Thread.Sleep(150);Close(ended);return;
+            }
+            while(Mirrors().Exists(before.Contains)){
+                if(ended.WaitOne(50))return;
+                if(Now>60){Set("armed",false);break;}
+            }
             Set("window lost",Now);
         }
         while(Window()==IntPtr.Zero)if(ended.WaitOne(50))return;
@@ -128,11 +137,8 @@ static class Eval {
         while(Now<from+45 && !(OnScreen() && Window()!=IntPtr.Zero))if(ended.WaitOne(200))return;
         if(OnScreen())Set("app",Now);
         Set("boot",Shell("cat /proc/sys/kernel/random/boot_id"));
-        // Proves later which state was saved. An old session would bring back the old value.
-        string note=Guid.NewGuid().ToString("N");
-        Set("found",Shell("getprop debug.eval"));
-        Shell("setprop debug.eval "+note);
-        Set("left",Shell("getprop debug.eval"));
+        if(!late)Note();
+        Set("fired",Shell("getprop debug.fault")=="done");
         if(fault=="slow-display")Background(SlowDisplay);
         if(fault=="pause")Background(Pause);
         if(fault=="uninstall"){Shell("pm uninstall -k "+Manusa.Package);Shell("sync");}
@@ -143,12 +149,27 @@ static class Eval {
         }
         Close(ended);
     }
+    // Proves later which state was saved. An old session would bring back the old value.
+    static void Note(){
+        string note=Guid.NewGuid().ToString("N");
+        Set("found",Shell("getprop debug.eval"));
+        Shell("setprop debug.eval "+note);
+        Set("left",Shell("getprop debug.eval"));
+    }
+    static IntPtr Notice(){
+        for(var h=IntPtr.Zero;(h=FindWindowEx(IntPtr.Zero,h,null,Manusa.Title))!=IntPtr.Zero;){
+            int id;GetWindowThreadProcessId(h,out id);
+            if(id==Process.GetCurrentProcess().Id && IsWindowVisible(h))return h;
+        }
+        return IntPtr.Zero;
+    }
     // One click on X must be enough.
     static void Close(ManualResetEvent ended){
-        Set("closing",Now);
+        IntPtr window;
+        while((window=Window())==IntPtr.Zero && (window=Notice())==IntPtr.Zero)if(ended.WaitOne(20))return;
+        Set("closing",Now);Set("closed the notice",window==Notice());
         var before=Mirrors();
-        var window=Window();
-        if(window!=IntPtr.Zero)PostMessage(window,0x10,IntPtr.Zero,IntPtr.Zero);
+        PostMessage(window,0x10,IntPtr.Zero,IntPtr.Zero);
         while(!ended.WaitOne(100))if(Mirrors().Exists(id=>!before.Contains(id))){
             Set("reopened",true);
             while(Window()==IntPtr.Zero)if(ended.WaitOne(100))return;
@@ -162,12 +183,13 @@ static class Eval {
     const string SlowDisplay=
         "S=com.genymobile.scrcpy.Server\nwhile pgrep -f $S >/dev/null; do sleep 0.2; done\n"+
         "P=$(pgrep -f 'media.swcodec|mediaserver|media.c2|media.codec')\nwhile ! pgrep -f $S >/dev/null; do sleep 0.02; done\n"+
-        "kill -STOP $P; sleep 3; kill -CONT $P\n";
+        "kill -STOP $P; sleep 3; kill -CONT $P; setprop debug.fault done\n";
     // Android does not answer for 20 s after the session was resumed.
     const string Pause=
         "L=$(date +%s)\nwhile true; do sleep 0.05; N=$(date +%s); [ $((N-L)) -gt 2 ] && break; L=$N; done\n"+
-        "P=$(pgrep -x adbd); kill -STOP $P; sleep 20; kill -CONT $P\n";
+        "P=$(pgrep -x adbd); kill -STOP $P; sleep 20; kill -CONT $P; setprop debug.fault done\n";
     static void Background(string script){
+        Shell("setprop debug.fault waiting");
         string text=Convert.ToBase64String(Encoding.ASCII.GetBytes(script));
         Shell("echo "+text+" | base64 -d > /data/local/tmp/eval.sh; su 0 setsid sh /data/local/tmp/eval.sh >/dev/null 2>&1 </dev/null & sleep 1");
         Set("armed",Shell("pgrep -f eval.sh")!="");

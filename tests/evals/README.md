@@ -19,7 +19,7 @@ Robo-Lite is not touched. Windows of the emulator appear while it runs, about 10
 | 20 s pause | same, although Android does not answer for 20 s after resuming |
 | drop at start / while open | same, although the connection to Android is cut |
 | reopen after drop | the session was saved in spite of the drop |
-| close during drop | the app stays closed |
+| close during drop, reopen after that | one click on X is enough, and the session was saved without a connection |
 | cancel, then reopen | same, after an earlier start was cancelled. v0.0.4 had no way to cancel |
 | app closed in Android | the window closes by itself |
 | app missing | a message appears instead of an empty window |

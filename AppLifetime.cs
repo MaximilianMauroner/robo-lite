@@ -69,10 +69,8 @@ sealed class AppLifetime : IDisposable {
     // scrcpy waits one second for its display and then does not start the app at all. That is too short
     // when Android is still being read from disk, such as after a PC restart.
     internal static bool Skipped(string line){return line!=null && line.Contains("No known display id to start app");}
-    // Without a connection scrcpy shows this for two seconds and then ends by itself.
+    // Without a connection scrcpy keeps a frozen window for two more seconds.
     internal static bool Dropped(string line){return line!=null && line.Contains("Device disconnected");}
-    // Closing the window during that time is still the user's wish.
-    internal static bool ClosedByUser(double droppedAt,double goneAt){return droppedAt<=0 || goneAt-droppedAt<1.5;}
     async void Check(int id){
         try{
             // Allow the replacement activity to appear before acting on a task removal.

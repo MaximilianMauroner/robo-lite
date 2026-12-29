@@ -82,7 +82,7 @@ class Version:
         result.update(hung=hung, seconds=result.get("seconds", round(time.time() - start, 1)))
         # A note in Android's memory: only the session saved by the previous run knows its text.
         result["kept"] = bool(self.left) and result.get("found") == self.left
-        self.left = result.get("left")
+        self.left = result.get("left") or self.left  # without a new note the old one must survive
         return result
 
     def add(self, scenario, passed, seconds, note, raw):
@@ -96,9 +96,12 @@ class Version:
     def opened(self, scenario, result, *armed):
         """Pass: the app itself is visible, one click closes it and the previous session was resumed."""
         app = result.get("app", -1)
-        if "harness" in result or any(not r.get("armed") for r in armed):
+        fired = result["hung"] or all(r.get("armed") for r in armed)
+        if fired and result["kept"] and armed and armed[0] is not result:
+            fired = result.get("fired")  # reported by the script inside Android
+        if "harness" in result or not fired:
             sys.exit("The fault for '%s' did not work, so the result would mean nothing: %s" % (scenario, result))
-        problem = ("hung" if result["hung"] else result.get("message") or ("empty window" if app < 0 else
+        problem = ("hung" if result["hung"] else "Android was still running" if result.get("left running") else result.get("message") or ("empty window" if app < 0 else
                    "opened again after closing" if result.get("reopened") else "" if result["kept"] else "restarted Android"))
         self.add(scenario, not problem, app if app > 0 else None, problem[:90], result)
 
@@ -142,26 +145,25 @@ def evaluate(v, wanted, repeat, work):
             v.opened("reopen after drop", v.open("after drop"))
     for _ in range(repeat if has("drop") else 0):
         r = v.open("close during drop", "drop-close:2500")
-        if not r.get("armed"):
+        if not r.get("armed") and not r["hung"]:
             sys.exit("The connection was not dropped.")
         v.add("close during drop", not (r["hung"] or r.get("reopened") or r.get("message")), round(r.get("closed", 0) - r.get("closing", 0), 1),
               "hung" if r["hung"] else "opened again after closing" if r.get("reopened") else r.get("message", "")[:90], r)
-        v.open("after close")
+        v.opened("reopen after that", v.open("after close"))
     for _ in range(repeat if has("cancel") else 0):
-        left = v.left
         r = v.open("cancel", "cancel:900")
-        if r["window"] > 0 and v.ref != "v0.0.4":
-            v.add("cancel, then reopen", False, None, "opened although cancelled", r)
+        if (r.get("window", 0) > 0 or r.get("message")) and v.ref != "v0.0.4":
+            v.add("cancel, then reopen", False, None, r.get("message") or "opened although cancelled", r)
             continue
-        v.left = v.left or left  # nobody was there to write a new note
         v.opened("cancel, then reopen", v.open("reopen after cancel"))
     if has("quit"):
         r = v.open("quit", "quit")
-        v.add("app closed in Android", r.get("closes itself"), None, "" if r.get("closes itself") else "empty window stays", r)
+        v.add("app closed in Android", r.get("closes itself") and not r.get("message") and r["kept"], None,
+              r.get("message") or ("" if r.get("closes itself") else "empty window stays"), r)
     if has("missing"):
         v.open("uninstall", "uninstall")
         r = v.open("missing app")
-        v.add("app missing", r.get("message") and r["window"] < 0, r.get("message after"),
+        v.add("app missing", "Fehler 55" in (r.get("message") or "") and r["window"] < 0, r.get("message after"),
               (r.get("message") or "empty window").replace("\r", "").replace("\n", " ")[:90], r)
 
 

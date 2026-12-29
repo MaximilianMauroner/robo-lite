@@ -26,7 +26,11 @@ sealed class AppWindow {
         this.owner=owner;
         work=new WorkProgress(progress??delegate{});
     }
-    public void Cancel(){cancel.Cancel();work.Stop();}
+    public void Cancel(){
+        cancel.Cancel();work.Stop();
+        // Someone who opens the app again meanwhile waits, as after closing.
+        if(session!=null)session.Leave();
+    }
 
     // Shortcuts need a message loop for async callbacks, not another window.
     public static void RunShortcut(string target,string package,string name){
@@ -219,8 +223,8 @@ sealed class AppWindow {
             var opened=new TaskCompletionSource<int>();
             var skipped=new TaskCompletionSource<bool>();
             var timer=Stopwatch.StartNew();
-            double gone=0,dropped=0;
-            bool failed=false,stuck=false;
+            double lasted=0;
+            bool failed=false,dropped=false,closed=false,stuck=false;
             Func<StreamReader,Task<string>> read=stream=>Task.Factory.StartNew(()=>{
                 var all=new StringBuilder();
                 string line;
@@ -229,7 +233,8 @@ sealed class AppWindow {
                     int id=AppLifetime.NewDisplay(line);
                     if(id>0)opened.TrySetResult(id);
                     if(AppLifetime.Skipped(line))skipped.TrySetResult(true);
-                    if(AppLifetime.Dropped(line))Interlocked.Exchange(ref dropped,timer.Elapsed.TotalSeconds);
+                    // End it at once instead. Then a click on X is always the user's wish.
+                    if(AppLifetime.Dropped(line) && !Volatile.Read(ref closed)){Volatile.Write(ref dropped,true);End(window);}
                 }
                 return all.ToString();
             },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
@@ -237,6 +242,7 @@ sealed class AppWindow {
             var output=read(window.StandardOutput);
             var rescue=StartSkipped(opened.Task,skipped.Task,()=>{
                 // An empty window helps nobody. Close it, which reports error 49 below.
+                if(window.HasExited || Volatile.Read(ref dropped))return;
                 Volatile.Write(ref failed,true);
                 End(window);
             });
@@ -267,7 +273,8 @@ sealed class AppWindow {
                     })){
                         try{
                             await Task.Run(()=>AwaitClose(window,current));
-                            gone=timer.Elapsed.TotalSeconds;
+                            Volatile.Write(ref closed,true);
+                            lasted=timer.Elapsed.TotalSeconds;
                             // Without a connection scrcpy itself can stay behind.
                             stuck=await Task.Run(()=>!window.WaitForExit(5000));
                             if(stuck)End(window);
@@ -285,9 +292,9 @@ sealed class AppWindow {
             if(tree!=null)tree.Dispose();
             if(cancel.IsCancellationRequested || endedInAndroid)return;
             bool empty=Volatile.Read(ref failed);
-            double at=Interlocked.CompareExchange(ref dropped,0,0);
-            bool lost=visible && !AppLifetime.ClosedByUser(at,gone);
-            if(!visible || lost || empty || at<=0 && !stuck && window.ExitCode!=0){
+            // scrcpy itself reports a lost connection with 2.
+            bool lost=visible && !stuck && (Volatile.Read(ref dropped) || window.ExitCode==2);
+            if(!visible || lost || empty || !stuck && window.ExitCode!=0){
                 await Task.WhenAny(Task.WhenAll(output,error),Task.Delay(3000));
                 string log=(output.IsCompleted?output.Result:"")+"\n"+(error.IsCompleted?error.Result:"");
                 bool retryAudio=!silent && log.Contains("Could not open audio device");
@@ -298,12 +305,12 @@ sealed class AppWindow {
                 }
                 // Usually the connection to Android has just dropped. Reconnect and try once more.
                 // A later drop of a window that has worked for a while counts as a new one.
-                if(lost && (!again || gone>30) || !visible && !again){
+                if(lost && (!again || lasted>30) || !visible && !empty && !again){
                     if(lost){
                         work.Begin(Step,3,"Die Verbindung zu Android wird wiederhergestellt …");
                         if(owner!=null)owner.Show();
                     }
-                    if(await Task.Run(()=>session.Reachable())){
+                    if(await Task.Run(()=>session.Reachable(cancel.Token))){
                         await ShowApp(silent,software,true);
                         return;
                     }

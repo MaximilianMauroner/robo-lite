@@ -144,18 +144,18 @@ sealed class AndroidSession : IDisposable {
         WarmUp(10000);
     }
     // Is Android still connected? If not, reconnect. Android itself keeps running.
-    public bool Reachable(){
+    public bool Reachable(CancellationToken cancel=default(CancellationToken)){
         var timer=Stopwatch.StartNew();
-        for(int i=0;i==0 || timer.Elapsed.TotalSeconds<25;i++){
+        for(int i=0;i<3 || timer.Elapsed.TotalSeconds<25;i++){
+            if(cancel.IsCancellationRequested || started!=null && started.HasExited)return false;
             try{if(Adb("-s "+serial+" shell echo ok",5000)=="ok")return true;}
             catch(AppFailure ex){Debug.WriteLine(ex.Message);}
-            if(!OwnsEmulator || started.HasExited)return false;
+            if(!OwnsEmulator)return false;
             if(i==1)Renew();
-            Thread.Sleep(500);
+            cancel.WaitHandle.WaitOne(500);
         }
         return false;
     }
-    // Is this our Android? Asks the emulator itself, which answers even if the connection to Android is lost.
     bool Mine(string device){
         try{return Adb("-s "+device+" emu avd name",6000).Split('\n')[0].Trim()==target;}
         catch(AppFailure ex){Debug.WriteLine(ex.Message);return false;}
@@ -212,10 +212,10 @@ sealed class AndroidSession : IDisposable {
         }
         catch(IOException){
             if(!quick || started==null)throw;
-            cancel.ThrowIfCancellationRequested();
             // A stale Quick Boot image can leave ADB offline. Retry once from disk.
             // Save what can be saved: the session cannot be resumed a second time.
-            if(serial!=null)Flush();
+            if(serial!=null)Flush(false);
+            cancel.ThrowIfCancellationRequested();
             Stop(false);
             serial=null;
             cancel.ThrowIfCancellationRequested();
@@ -370,18 +370,18 @@ sealed class AndroidSession : IDisposable {
         if(started!=null){
             try{
                 if(serial==null)serial=FindEmulator();
-                // Saving needs only the emulator, not a working connection to Android.
-                if(save && serial!=null && Reachable())Flush(false);
-                bool mine=serial!=null && Mine(serial);
-                if(mine){
-                    try{Adb("-s "+serial+" emu kill",6000);}
+                bool running=serial!=null && !started.HasExited;
+                if(running){
+                    if(save)Flush(false);
+                    // Goes to the emulator itself, which answers even if the connection to Android is lost.
+                    try{Adb("-s "+serial+" emu kill",15000);}
                     catch(IOException ex){
                         // A busy tablet may answer late but still save.
                         Debug.WriteLine(ex.Message);
                         if(!save)throw;
                     }
                 }
-                if(mine){
+                if(running){
                     if(save && managed)AwaitSave();
                     else started.WaitForExit(save?30000:5000);
                 }else if(job==null && !started.HasExited)started.Kill();
@@ -396,9 +396,10 @@ sealed class AndroidSession : IDisposable {
         catch(IOException){}
         catch(UnauthorizedAccessException){}
     }
+    public void Leave(){if(managed && started!=null)MarkClosing();}
     public void Dispose(){
         try{
-            if(managed && started!=null)MarkClosing();
+            Leave();
             Stop(connected);
             if(managed)Bootstrap.Settle(target);
         }finally{
