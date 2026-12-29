@@ -173,6 +173,21 @@ sealed class AppWindow {
         }
         return " --new-display="+width+"x"+height+"/"+density+(portrait?"":" --flex-display");
     }
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    // Without a connection scrcpy can stay behind after its window was closed. True if it had to be ended.
+    static bool AwaitClose(Process process,IntPtr handle){
+        while(!process.WaitForExit(300)){
+            if(IsWindow(handle) && IsWindowVisible(handle))continue;
+            if(process.WaitForExit(5000))break;
+            try{process.Kill();}
+            catch(InvalidOperationException){}
+            catch(System.ComponentModel.Win32Exception){}
+            process.WaitForExit(5000);
+            return true;
+        }
+        return false;
+    }
     // Start the app once when scrcpy reports that it did not. Otherwise its window stays empty.
     async Task StartSkipped(Task<int> opened,Task<bool> skipped,Action failed){
         if(!await skipped.ConfigureAwait(false))return;
@@ -225,7 +240,7 @@ sealed class AppWindow {
                 catch(InvalidOperationException){} // The user was faster.
                 catch(System.ComponentModel.Win32Exception){}
             });
-            bool visible=false;
+            bool visible=false,closed=false;
             var timer=Stopwatch.StartNew();
             while(!window.HasExited){
                 if(!visible){
@@ -252,7 +267,7 @@ sealed class AppWindow {
                                 endedInAndroid=PostMessage(current,0x10,IntPtr.Zero,IntPtr.Zero); // WM_CLOSE
                         },null);
                     })){
-                        try{await Task.Run(()=>window.WaitForExit());}
+                        try{closed=await Task.Run(()=>AwaitClose(window,current));}
                         finally{mirror=IntPtr.Zero;}
                     }
                     break;
@@ -264,7 +279,7 @@ sealed class AppWindow {
             await rescue;
             // Its ADB helpers can hang and would keep the output below open forever.
             if(tree!=null)tree.Dispose();
-            if(cancel.IsCancellationRequested)return;
+            if(closed || cancel.IsCancellationRequested)return;
             if(!visible || window.ExitCode!=0){
                 await Task.WhenAny(Task.WhenAll(output,error),Task.Delay(3000));
                 string log=(output.IsCompleted?output.Result:"")+"\n"+(error.IsCompleted?error.Result:"");
