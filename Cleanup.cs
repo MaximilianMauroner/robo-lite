@@ -59,7 +59,7 @@ static class Removal {
             }
             File.Delete(Path.Combine(root,"Fensterfehler.log"));
             File.Delete(Path.Combine(root,"App-Fehler.txt"));
-            File.Delete(Path.Combine(root,"Einrichtung.lock")); // 0.0.5
+            File.Delete(Path.Combine(root,"Einrichtung.lock"));
             foreach(string file in Directory.GetFiles(root,"Sitzung-*.lock"))File.Delete(file);
             Empty(root);
         }
@@ -92,7 +92,7 @@ static class Removal {
             if(Directory.Exists(folder) && Linked(folder))return 1;
             if(Directory.Exists(root)){
                 if(Linked(root))return 1;
-                foreach(string file in Directory.GetFiles(root,"Sitzung-*.lock"))
+                foreach(string file in Directory.GetFiles(root,"*.lock")) // open apps and a running setup
                     using(File.Open(file,FileMode.Open,FileAccess.Read,FileShare.None)){}
             }
             foreach(var p in Process.GetProcessesByName("RoboLite")){

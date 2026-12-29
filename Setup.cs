@@ -189,7 +189,7 @@ partial class Setup : AdaptiveForm {
     bool committed;
     void Commit(bool on){
         committed=on;
-        back.Enabled=cancelDownload.Enabled=!on;
+        back.Enabled=next.Enabled=cancelDownload.Enabled=!on;
     }
     void CancelTransfer(){
         if(cancellation==null || committed)return;
@@ -415,6 +415,7 @@ partial class Setup : AdaptiveForm {
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(startError).Throw();
         }
         android.Show(null);
+        token.ThrowIfCancellationRequested();
         work.Begin(4,4,AppLabel+" wird installiert …",id==Manusa.Package?"EsatInstall":"AppInstall");
         placing.Start();
         Commit(true);

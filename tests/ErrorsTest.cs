@@ -249,7 +249,7 @@ class ErrorsTest {
             var keep=Path.Combine(owned,"personal.apk");
             File.WriteAllText(keep,"personal");
             Directory.CreateDirectory(Path.Combine(owned,"Android",Guid.NewGuid().ToString("N"),"files")); // power loss during a download
-            foreach(string held in new[]{"Sitzung-Einrichtung.lock","Einrichtung.lock"})File.WriteAllText(Path.Combine(owned,"Android",held),"");
+            foreach(string held in new[]{"Sitzung-RoboLite_API34.lock","Einrichtung.lock"})File.WriteAllText(Path.Combine(owned,"Android",held),"");
             Removal.Data(owned,"RoboLite");
             if(Directory.Exists(files.FullName) || !File.Exists(keep) || Directory.Exists(Path.Combine(owned,"Android")))throw new Exception("Cleanup scope");
             checks+=4;

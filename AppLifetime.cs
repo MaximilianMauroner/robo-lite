@@ -13,6 +13,10 @@ sealed class AppLifetime : IDisposable {
     readonly Action empty;
     readonly Process events;
     int disposed;
+    // Display whose app was there and has closed. Never bring it back. The log starts with
+    // its latest old event, so this can also name the display of an earlier window.
+    int ended;
+    bool Over(int id){return Volatile.Read(ref disposed)!=0 || Volatile.Read(ref ended)==id;}
     internal static int RemovedDisplay(string line,string package){
         var m=Regex.Match(line,@"\bwm_task_removed\s*(?:\(\s*\d+\))?:\s*\[\d+,\d+,(\d+),");
         int id;
@@ -48,7 +52,7 @@ sealed class AppLifetime : IDisposable {
         events.OutputDataReceived+=(s,e)=>{
             if(e.Data==null || Volatile.Read(ref disposed)!=0)return;
             int id=RemovedDisplay(e.Data,package);
-            if(id>0)Check(id);
+            if(id>0){Interlocked.Exchange(ref ended,id);Check(id);}
             if(e.Data.Contains(","+package+",") && (e.Data.Contains("am_anr(") || e.Data.Contains("am_crash("))){
                 try{
                     File.WriteAllText(Path.Combine(Bootstrap.Root,"App-Fehler.txt"),
@@ -73,14 +77,14 @@ sealed class AppLifetime : IDisposable {
     public async void Ensure(int id,Func<bool> skipped){
         if(events==null || id<=0)return;
         var timer=Stopwatch.StartNew();
-        int empty=0;
+        int empty=0,launches=0;
         bool asked=false;
-        while(Volatile.Read(ref disposed)==0 && timer.Elapsed.TotalSeconds<180){
+        while(!Over(id) && launches<3 && timer.Elapsed.TotalSeconds<180){
             await Task.Delay(asked?1000:300).ConfigureAwait(false);
-            if(Volatile.Read(ref disposed)!=0)return;
+            if(Over(id))return;
             try{
                 if(!asked && skipped()){
-                    asked=true;
+                    asked=true;launches++;
                     session.Launch(package,id);
                     continue;
                 }
@@ -89,7 +93,7 @@ sealed class AppLifetime : IDisposable {
                 string dump=session.Activities(15000);
                 if(Empty(dump,id)){
                     if(++empty%4!=2)continue; // twice in a row, then every few seconds
-                    if(Volatile.Read(ref disposed)==0)session.Launch(package,id);
+                    if(!Over(id)){launches++;session.Launch(package,id);}
                 }else if(dump.Contains("Display #"+id+" "))return;
             }catch(IOException){} // A slow Android answers later.
             catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}

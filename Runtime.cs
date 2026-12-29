@@ -162,7 +162,9 @@ sealed class AndroidSession : IDisposable {
             quick=cores>0;
             File.Delete(ReadyMarker);
         }
-        try{Boot(cancel,quick,progress);}
+        // A saved session is used up once Android resumes it, and it may hold the only copy of an app
+        // or a login. Never interrupt that. It takes seconds, then closing saves it again.
+        try{Boot(quick?CancellationToken.None:cancel,quick,progress);}
         catch(IOException){
             if(!quick || started==null)throw;
             cancel.ThrowIfCancellationRequested();
@@ -173,8 +175,11 @@ sealed class AndroidSession : IDisposable {
             Boot(cancel,false,progress);
         }
         connected=true;
+        cancel.ThrowIfCancellationRequested();
     }
     bool connected;
+    // Android was started from disk, not resumed.
+    public bool Cold {get;private set;}
     DateTime previousSnapshot;
     string Snapshot {get{return Path.Combine(Bootstrap.Avds,target+".avd","snapshots","default_boot","snapshot.pb");}}
     string DirtyRam {get{return Path.Combine(Path.GetDirectoryName(Snapshot),"ram.img.dirty");}}
@@ -204,6 +209,7 @@ sealed class AndroidSession : IDisposable {
     void Boot(CancellationToken cancel,bool quick,Action<string,int> progress){
         cancel.ThrowIfCancellationRequested();
         if(serial==null){
+            Cold=!quick;
             if(!quick)cores=Cores;
             var player=Path.Combine(root,"emulator","emulator.exe");
             // The emulator raises 1536 MB to its own minimum of 2560 MB for Android 14.

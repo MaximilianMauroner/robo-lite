@@ -15,10 +15,8 @@ partial class Setup {
         decision=new System.Threading.Tasks.TaskCompletionSource<bool>();
         Go(Step.Confirm);
         decline.Focus();
-        bool approved=await decision.Task;
-        decision=null;
-        Go(Step.Wait);
-        return approved;
+        try{return await decision.Task;}
+        finally{decision=null;Go(Step.Wait);}
     }
     // The whole setup in four tasks. Some of them run at the same time.
     readonly TaskList tasks=new TaskList("","","","");
@@ -41,7 +39,7 @@ partial class Setup {
     void Track(){
         if(!installing || (step!=Step.Wait && step!=Step.Confirm))return;
         // Do not let the user confirm an app that can no longer be installed. Report the problem now.
-        if(step==Step.Confirm && decision!=null && tracked!=null && tracked.Downloaded.IsFaulted){decision.TrySetResult(true);return;}
+        if(step==Step.Confirm && decision!=null && tracked!=null && tracked.Downloaded.IsFaulted){decision.TrySetException(tracked.Downloaded.Exception.InnerException);return;}
         bool loaded=tracked!=null && (!tracked.Fresh || tracked.Downloaded.Status==System.Threading.Tasks.TaskStatus.RanToCompletion);
         bool started=tracked!=null && tracked.Started.Status==System.Threading.Tasks.TaskStatus.RanToCompletion;
         bool boots=tracked!=null && !started && (loaded || tracked.Overlapping);
