@@ -73,7 +73,8 @@ sealed class AndroidSession : IDisposable {
     public void Launch(string package,int display){
         // "am start -p" cannot find launcher screens and still reports success. Name the screen.
         const string intent=" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER ";
-        Adb("-s "+serial+" shell \"am start --display "+display+intent+"-n $(cmd package resolve-activity --brief"+intent+package+" | tail -n 1)\"",30000);
+        string answer=Adb("-s "+serial+" shell \"am start --display "+display+intent+"-n $(cmd package resolve-activity --brief"+intent+package+" | tail -n 1) 2>&1\"",30000);
+        if(answer.Contains("Error"))throw Errors.Window.Fail();
     }
     public string AdbPath {get{return Path.Combine(root,"platform-tools","adb.exe");}}
     public AndroidSession(string name,CancellationToken cancel=default(CancellationToken),Action<string,int> progress=null){
@@ -160,6 +161,7 @@ sealed class AndroidSession : IDisposable {
             previousSnapshot=File.GetLastWriteTimeUtc(Snapshot);
             cores=SavedCores();
             quick=cores>0;
+            legacy=quick && !File.ReadAllText(ReadyMarker).Contains("/");
             File.Delete(ReadyMarker);
         }
         // A saved session is used up once Android resumes it, and it may hold the only copy of an app
@@ -169,6 +171,8 @@ sealed class AndroidSession : IDisposable {
             if(!quick || started==null)throw;
             cancel.ThrowIfCancellationRequested();
             // A stale Quick Boot image can leave ADB offline. Retry once from disk.
+            // Save what can be saved: the session cannot be resumed a second time.
+            if(serial!=null)Flush();
             Stop(false);
             serial=null;
             cancel.ThrowIfCancellationRequested();
@@ -202,6 +206,7 @@ sealed class AndroidSession : IDisposable {
             && count>=2 && count<=4 ? count : 0;
     }
     int cores;
+    bool legacy;
     internal static int CoresFor(int logical){return Math.Max(2,Math.Min(4,logical/2));}
     static int Cores {get{return CoresFor(Environment.ProcessorCount);}}
     void Boot(CancellationToken cancel,bool quick,Action<string,int> progress){
@@ -229,14 +234,15 @@ sealed class AndroidSession : IDisposable {
             cancel.ThrowIfCancellationRequested();
             if(started!=null && started.HasExited && started.ExitCode!=0)
                 throw Errors.Boot.Fail();
-            if(serial==null)serial=FindEmulator();
+            try{if(serial==null)serial=FindEmulator();}
+            catch(AppFailure){if(started==null)throw;}
             if(serial!=null){
                 // One round trip reports the milestones of a cold start.
                 string stage="";
                 try{stage=Adb("-s "+serial+" shell \"getprop sys.boot_completed; service check package\"");}
                 catch(AppFailure){
-                    // A busy tablet can miss a single answer during a cold start.
-                    if(quick || started==null)throw;
+                    // A busy tablet can miss a single answer.
+                    if(started==null)throw;
                 }
                 if(stage.StartsWith("1",StringComparison.Ordinal))break;
                 if(progress!=null && !quick)progress(stage.Contains("package: found")?
@@ -244,7 +250,7 @@ sealed class AndroidSession : IDisposable {
             }
             // Android waits for blocks that are still being downloaded. That is not a hang.
             if(Bootstrap.Arriving)timer.Restart();
-            if(timer.Elapsed.TotalSeconds>=(quick?30:420))
+            if(timer.Elapsed.TotalSeconds>=(!quick?420:legacy?180:45))
                 throw Errors.BootTimeout.Fail();
             cancel.WaitHandle.WaitOne(quick?200:650);
         }
@@ -265,7 +271,7 @@ sealed class AndroidSession : IDisposable {
         InstalledSize.Refresh();
     }
     public void Require(string package){
-        if(!Adb("-s "+serial+" shell \"pm path "+package+" || true\"").StartsWith("package:",StringComparison.Ordinal))
+        if(!Adb("-s "+serial+" shell \"pm path "+package+" || true\"",60000).StartsWith("package:",StringComparison.Ordinal))
             throw Errors.NotInstalled.Fail();
     }
     public long Version(string package){

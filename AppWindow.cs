@@ -174,13 +174,13 @@ sealed class AppWindow {
         return " --new-display="+width+"x"+height+"/"+density+(portrait?"":" --flex-display");
     }
     // Start the app once when scrcpy reports that it did not. Otherwise its window stays empty.
-    async Task StartSkipped(Task<int> opened,Task<bool> skipped){
+    async Task StartSkipped(Task<int> opened,Task<bool> skipped,Action failed){
         if(!await skipped.ConfigureAwait(false))return;
         int display=await opened.ConfigureAwait(false);
         if(display<=0)return;
         await Task.Run(()=>{
             try{session.Launch(package,display);}
-            catch(IOException ex){Debug.WriteLine(ex.Message);}
+            catch(IOException ex){Debug.WriteLine(ex.Message);failed();}
         }).ConfigureAwait(false);
     }
     async Task ShowApp(bool silent,bool software){
@@ -218,7 +218,12 @@ sealed class AppWindow {
             },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
             var error=read(window.StandardError);
             var output=read(window.StandardOutput);
-            var rescue=StartSkipped(opened.Task,skipped.Task);
+            var rescue=StartSkipped(opened.Task,skipped.Task,()=>{
+                // An empty window helps nobody. Close it, which reports error 49 below.
+                try{window.Kill();}
+                catch(InvalidOperationException){} // The user was faster.
+                catch(System.ComponentModel.Win32Exception){}
+            });
             bool visible=false;
             var timer=Stopwatch.StartNew();
             while(!window.HasExited){

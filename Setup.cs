@@ -392,6 +392,7 @@ partial class Setup : AdaptiveForm {
         if(esat || title.Text.Trim()==Manusa.Title)Manusa.CheckPackage(id);
         if(selected==automatic || selected==google)
             arm=await Task.Run(()=>Apk.RequiresArm64(file));
+        token.ThrowIfCancellationRequested();
         appReady=true;
         string display=Target()==Bootstrap.Google?google:Target()==Bootstrap.Name?"Android 14":Target();
         work.Stop();
