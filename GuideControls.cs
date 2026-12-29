@@ -153,7 +153,7 @@ sealed class LaunchNotice : AdaptiveForm {
             return y+66;
         });
         FormClosing+=(s,e)=>{
-            if(e.CloseReason!=CloseReason.UserClosing)return;
+            if(e.CloseReason==CloseReason.WindowsShutDown)return;
             e.Cancel=true;Hide();
             if(Cancelled!=null)Cancelled();
         };

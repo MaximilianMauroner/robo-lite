@@ -169,11 +169,11 @@ static class Eval {
         while((window=Window())==IntPtr.Zero && (window=Notice())==IntPtr.Zero)if(ended.WaitOne(20))return;
         Set("closing",Now);Set("closed the notice",window==Notice());
         var before=Mirrors();
-        PostMessage(window,0x10,IntPtr.Zero,IntPtr.Zero);
+        PostMessage(window,0x112,(IntPtr)0xF060,IntPtr.Zero); // SC_CLOSE, as a click on X sends it
         while(!ended.WaitOne(100))if(Mirrors().Exists(id=>!before.Contains(id))){
             Set("reopened",true);
             while(Window()==IntPtr.Zero)if(ended.WaitOne(100))return;
-            PostMessage(Window(),0x10,IntPtr.Zero,IntPtr.Zero);
+            PostMessage(Window(),0x112,(IntPtr)0xF060,IntPtr.Zero);
             ended.WaitOne();
         }
     }
