@@ -97,7 +97,7 @@ static class Removal {
             }
             foreach(var p in Process.GetProcessesByName("RoboLite")){
                 using(p){
-                    if(p.Id!=Process.GetCurrentProcess().Id && Same(p.MainModule.FileName,Installed))return 1;
+                    if(p.Id!=Process.GetCurrentProcess().Id && p.MainModule!=null && Same(p.MainModule.FileName,Installed))return 1;
                 }
             }
             string old=Path.Combine(folder,Bootstrap.Id+".exe");
@@ -106,7 +106,7 @@ static class Removal {
                 // Only the private adb executable can keep our platform-tools locked.
                 foreach(var p in Process.GetProcessesByName("adb")){
                     using(p){
-                        if(!Same(p.MainModule.FileName,Path.Combine(root,"platform-tools","adb.exe")))continue;
+                        if(p.MainModule==null || !Same(p.MainModule.FileName,Path.Combine(root,"platform-tools","adb.exe")))continue;
                         if(Linked(Path.Combine(root,"platform-tools")))return 1;
                         using(var stop=Process.Start(new ProcessStartInfo(p.MainModule.FileName,"kill-server"){UseShellExecute=false,CreateNoWindow=true}))
                             if(!stop.WaitForExit(5000) || !p.WaitForExit(5000))return 1;

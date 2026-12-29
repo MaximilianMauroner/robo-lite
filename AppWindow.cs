@@ -85,7 +85,8 @@ sealed class AppWindow {
         foreach(var process in Process.GetProcessesByName("scrcpy")){
             using(process){
                 try{
-                    if(!String.Equals(process.MainModule.FileName,Bootstrap.WindowExe,StringComparison.OrdinalIgnoreCase))continue;
+                    var main=process.MainModule; // null while a process is just starting
+                    if(main==null || !String.Equals(main.FileName,Bootstrap.WindowExe,StringComparison.OrdinalIgnoreCase))continue;
                     var handle=AppHandle(process,name);
                     if(handle==IntPtr.Zero)continue;
                     if(IsIconic(handle))ShowWindowAsync(handle,9);

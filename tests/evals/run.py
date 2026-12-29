@@ -188,7 +188,8 @@ def update(old, versions, work):
 
 
 def copy(source, target):
-    code = subprocess.run(["robocopy.exe", windows(source), windows(target.parent) + "\\" + target.name, "/MIR", "/MT:8",
+    # Android's memory image changes without a new size or date, so copy "same" files, too (/IS /IT).
+    code = subprocess.run(["robocopy.exe", windows(source), windows(target.parent) + "\\" + target.name, "/MIR", "/IS", "/IT", "/MT:8",
                            "/NFL", "/NDL", "/NJH", "/NJS", "/NP"], cwd="/mnt/c", stdout=subprocess.DEVNULL).returncode
     assert code < 8, "robocopy failed: %d" % code
 

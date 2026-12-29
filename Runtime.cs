@@ -164,7 +164,10 @@ sealed class AndroidSession : IDisposable {
         string own=Path.Combine(Bootstrap.Root,"emulator")+Path.DirectorySeparatorChar;
         foreach(var p in Process.GetProcesses())using(p){
             if(!p.ProcessName.StartsWith("qemu-system",StringComparison.OrdinalIgnoreCase))continue;
-            try{if(p.MainModule.FileName.StartsWith(own,StringComparison.OrdinalIgnoreCase))return true;}
+            try{
+                var main=p.MainModule; // null while a process is just starting. Unknown, ask ADB.
+                if(main==null || main.FileName.StartsWith(own,StringComparison.OrdinalIgnoreCase))return true;
+            }
             catch(InvalidOperationException){} // It has just ended.
             catch(System.ComponentModel.Win32Exception){return true;} // Unknown. Ask ADB.
         }

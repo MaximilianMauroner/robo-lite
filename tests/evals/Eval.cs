@@ -101,7 +101,10 @@ static class Eval {
         // Only a fresh emulator proves that the session was saved.
         foreach(var p in Process.GetProcessesByName("qemu-system-x86_64").Concat(Process.GetProcessesByName("qemu-system-x86_64-headless")))
             using(p)if(Inside(p,Bootstrap.Root))Set("left running",true);
-        var user=new Thread(()=>{try{User(fault,at,ended);}catch(Exception ex){Set("harness",ex.Message);}}){IsBackground=true};
+        var user=new Thread(()=>{try{User(fault,at,ended);}catch(Exception ex){
+            // Without a user the run would only look like a hang of the app.
+            Log(ex.ToString());lock(output)output.WriteLine("BROKEN");
+        }}){IsBackground=true};
         user.Start();
         AppWindow.RunShortcut(Bootstrap.Name,Manusa.Package,Manusa.Title);
         ended.Set();
@@ -252,7 +255,10 @@ static class Eval {
         return "";
     }
     static bool Inside(Process p,string folder){
-        try{return p.MainModule.FileName.StartsWith(folder+"\\",StringComparison.OrdinalIgnoreCase);}
+        try{
+            var main=p.MainModule; // null while a process is just starting
+            return main!=null && main.FileName.StartsWith(folder+"\\",StringComparison.OrdinalIgnoreCase);
+        }
         catch(InvalidOperationException){return false;}
         catch(System.ComponentModel.Win32Exception){return false;}
     }
