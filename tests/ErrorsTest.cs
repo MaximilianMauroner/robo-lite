@@ -66,6 +66,7 @@ class ErrorsTest {
         if(Packages.Emulator.Bytes>=Packages.Emulator.Length/3 || Packages.Android14.Bytes>Packages.Android14.Length)
             throw new Exception("Package pins");
         if(AndroidSession.CoresIn("77",77)!=2 || AndroidSession.CoresIn("77/4",77)!=4 || AndroidSession.CoresIn("78/4",77)!=0 || AndroidSession.CoresIn("77/9",77)!=0 || AndroidSession.CoresIn("",77)!=0)throw new Exception("saved session marker");
+        if(AppLifetime.NewDisplay("[server] INFO: New display: 720x1280/160 (id=12)")!=12 || AppLifetime.NewDisplay("INFO: Renderer: direct3d")!=-1 || AppLifetime.NewDisplay(null)!=-1)throw new Exception("window display");
         if(AndroidSession.CoresFor(2)!=2 || AndroidSession.CoresFor(4)!=2 || AndroidSession.CoresFor(8)!=4 || AndroidSession.CoresFor(16)!=4)
             throw new Exception("Android cores");
         checks+=5;

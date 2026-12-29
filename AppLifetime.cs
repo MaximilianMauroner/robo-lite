@@ -60,6 +60,31 @@ sealed class AppLifetime : IDisposable {
             events.Start();events.BeginOutputReadLine();events.BeginErrorReadLine();
         }catch(System.ComponentModel.Win32Exception){events.Dispose();events=null;}
     }
+    // scrcpy reports the Android display that belongs to its window.
+    internal static int NewDisplay(string line){
+        var m=Regex.Match(line??"",@"New display: .*\(id=(\d+)\)");
+        int id;
+        return m.Success && int.TryParse(m.Groups[1].Value,out id)?id:-1;
+    }
+    // After a long break, Android can open the window but lose the request to start the app in it.
+    // The user would face an empty window. Ask again until the app has appeared once.
+    public async void Ensure(int id){
+        if(events==null || id<=0)return;
+        var timer=Stopwatch.StartNew();
+        int empty=0;
+        while(Volatile.Read(ref disposed)==0 && timer.Elapsed.TotalSeconds<90){
+            await Task.Delay(1000).ConfigureAwait(false);
+            if(Volatile.Read(ref disposed)!=0)return;
+            try{
+                string dump=session.Activities();
+                if(Empty(dump,id)){
+                    if(++empty%4!=2)continue; // twice in a row, then every few seconds
+                    if(Volatile.Read(ref disposed)==0)session.Launch(package,id);
+                }else if(dump.Contains("Display #"+id+" "))return;
+            }catch(IOException){} // A slow Android answers later.
+            catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+        }
+    }
     async void Check(int id){
         try{
             // Allow the replacement activity to appear before acting on a task removal.

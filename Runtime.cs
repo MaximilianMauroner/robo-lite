@@ -70,6 +70,11 @@ sealed class AndroidSession : IDisposable {
     public string Serial {get{return serial;}}
     public bool OwnsEmulator {get{return managed && started!=null;}}
     public string Activities(){return Adb("-s "+serial+" shell dumpsys activity activities",3500);}
+    public void Launch(string package,int display){
+        // "am start -p" cannot find launcher screens and still reports success. Name the screen.
+        const string intent=" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER ";
+        Adb("-s "+serial+" shell \"am start --display "+display+intent+"-n $(cmd package resolve-activity --brief"+intent+package+" | tail -n 1)\"");
+    }
     public string AdbPath {get{return Path.Combine(root,"platform-tools","adb.exe");}}
     public AndroidSession(string name,CancellationToken cancel=default(CancellationToken),Action<string,int> progress=null){
         target=name;

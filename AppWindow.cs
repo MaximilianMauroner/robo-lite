@@ -194,7 +194,18 @@ sealed class AppWindow {
         start.EnvironmentVariables["SCRCPY_ICON_DIR"]=iconDir;
         using(var window=Process.Start(start)){
             var error=window.StandardError.ReadToEndAsync();
-            var output=window.StandardOutput.ReadToEndAsync();
+            int shown;
+            var opened=new TaskCompletionSource<int>();
+            var output=Task.Run(()=>{
+                var all=new StringBuilder();
+                string line;
+                while((line=window.StandardOutput.ReadLine())!=null){
+                    all.AppendLine(line);
+                    if((shown=AppLifetime.NewDisplay(line))>0)opened.TrySetResult(shown);
+                }
+                opened.TrySetResult(-1);
+                return all.ToString();
+            });
             bool visible=false;
             var timer=Stopwatch.StartNew();
             while(!window.HasExited){
@@ -222,6 +233,8 @@ sealed class AppWindow {
                                 endedInAndroid=PostMessage(current,0x10,IntPtr.Zero,IntPtr.Zero); // WM_CLOSE
                         },null);
                     })){
+                        var watch=lifetime;
+                        var ensured=opened.Task.ContinueWith(t=>watch.Ensure(t.Result),TaskScheduler.Default);
                         try{await Task.Run(()=>window.WaitForExit());}
                         finally{mirror=IntPtr.Zero;}
                     }
