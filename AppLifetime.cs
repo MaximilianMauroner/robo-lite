@@ -66,9 +66,9 @@ sealed class AppLifetime : IDisposable {
         int id;
         return m.Success && int.TryParse(m.Groups[1].Value,out id)?id:-1;
     }
-    // scrcpy waits one second for its display and then does not start the app at all. A slow PC needs
-    // longer, and Android's clock jumps ahead after a long break. The user would face an empty
-    // window, so ask again until the app has appeared once. "skipped" is scrcpy's own report.
+    // scrcpy waits one second for its display and then does not start the app at all. That is too short
+    // when Android is still being read from disk, such as after a PC restart. The user would face an
+    // empty window, so ask again until the app has appeared once. "skipped" is scrcpy's own report.
     internal static bool Skipped(string line){return line!=null && line.Contains("No known display id to start app");}
     public async void Ensure(int id,Func<bool> skipped){
         if(events==null || id<=0)return;
