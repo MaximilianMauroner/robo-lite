@@ -154,7 +154,9 @@ static class Eval {
         string note=Guid.NewGuid().ToString("N");
         Set("found",Shell("getprop debug.eval"));
         Shell("setprop debug.eval "+note);
-        Set("left",Shell("getprop debug.eval"));
+        string left=Shell("getprop debug.eval");
+        if(left!=note)Set("harness","The note could not be written.");
+        Set("left",left);
     }
     static IntPtr Notice(){
         for(var h=IntPtr.Zero;(h=FindWindowEx(IntPtr.Zero,h,null,Manusa.Title))!=IntPtr.Zero;){
@@ -167,9 +169,11 @@ static class Eval {
     static void Close(ManualResetEvent ended){
         IntPtr window;
         while((window=Window())==IntPtr.Zero && (window=Notice())==IntPtr.Zero)if(ended.WaitOne(20))return;
-        Set("closing",Now);Set("closed the notice",window==Notice());
+        Set("closing",Now);
+        bool notice=window==Notice();Set("closed the notice",notice);
         var before=Mirrors();
-        PostMessage(window,0x112,(IntPtr)0xF060,IntPtr.Zero); // SC_CLOSE, as a click on X sends it
+        // SC_CLOSE is a click on X. Task Manager sends WM_CLOSE, which the notice must understand, too.
+        PostMessage(window,notice?0x10:0x112,notice?IntPtr.Zero:(IntPtr)0xF060,IntPtr.Zero);
         while(!ended.WaitOne(100))if(Mirrors().Exists(id=>!before.Contains(id))){
             Set("reopened",true);
             while(Window()==IntPtr.Zero)if(ended.WaitOne(100))return;

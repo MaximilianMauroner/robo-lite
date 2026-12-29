@@ -241,8 +241,9 @@ sealed class AppWindow {
             var error=read(window.StandardError);
             var output=read(window.StandardOutput);
             var rescue=StartSkipped(opened.Task,skipped.Task,()=>{
+                Thread.Sleep(1000); // A closed window or a lost connection explains the failure better.
                 // An empty window helps nobody. Close it, which reports error 49 below.
-                if(window.HasExited || Volatile.Read(ref dropped))return;
+                if(window.HasExited || Volatile.Read(ref dropped) || Volatile.Read(ref closed))return;
                 Volatile.Write(ref failed,true);
                 End(window);
             });
@@ -291,6 +292,8 @@ sealed class AppWindow {
             // Its ADB helpers can hang and would keep the output below open forever.
             if(tree!=null)tree.Dispose();
             if(cancel.IsCancellationRequested || endedInAndroid)return;
+            // Closed in the instant before it was noticed here. scrcpy ends with 0 only for that.
+            if(!visible && window.HasExited && window.ExitCode==0)return;
             bool empty=Volatile.Read(ref failed);
             // scrcpy itself reports a lost connection with 2.
             bool lost=visible && !stuck && (Volatile.Read(ref dropped) || window.ExitCode==2);

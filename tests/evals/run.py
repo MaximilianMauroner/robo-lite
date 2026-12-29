@@ -147,13 +147,13 @@ def evaluate(v, wanted, repeat, work):
         r = v.open("close during drop", "drop-close:2500")
         if not r.get("armed") and not r["hung"]:
             sys.exit("The connection was not dropped.")
-        v.add("close during drop", not (r["hung"] or r.get("reopened") or r.get("message")), round(r.get("closed", 0) - r.get("closing", 0), 1),
+        v.add("close during drop", not (r["hung"] or r.get("reopened") or r.get("message")) and "closing" in r, round(r.get("closed", 0) - r.get("closing", 0), 1),
               "hung" if r["hung"] else "opened again after closing" if r.get("reopened") else r.get("message", "")[:90], r)
         v.opened("reopen after that", v.open("after close"))
     for _ in range(repeat if has("cancel") else 0):
         r = v.open("cancel", "cancel:900")
-        if (r.get("window", 0) > 0 or r.get("message")) and v.ref != "v0.0.4":
-            v.add("cancel, then reopen", False, None, r.get("message") or "opened although cancelled", r)
+        if (r["hung"] or r.get("window", 0) > 0 or r.get("message")) and v.ref != "v0.0.4":
+            v.add("cancel, then reopen", False, None, "hung" if r["hung"] else r.get("message") or "opened although cancelled", r)
             continue
         v.opened("cancel, then reopen", v.open("reopen after cancel"))
     if has("quit"):

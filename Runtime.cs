@@ -151,7 +151,7 @@ sealed class AndroidSession : IDisposable {
             try{if(Adb("-s "+serial+" shell echo ok",5000)=="ok")return true;}
             catch(AppFailure ex){Debug.WriteLine(ex.Message);}
             if(!OwnsEmulator)return false;
-            if(i==1)Renew();
+            if(i==1 && !cancel.IsCancellationRequested)Renew();
             cancel.WaitHandle.WaitOne(500);
         }
         return false;
@@ -373,6 +373,8 @@ sealed class AndroidSession : IDisposable {
                 bool running=serial!=null && !started.HasExited;
                 if(running){
                     if(save)Flush(false);
+                    // Its port could belong to another emulator by now.
+                    if(!started.HasExited)
                     // Goes to the emulator itself, which answers even if the connection to Android is lost.
                     try{Adb("-s "+serial+" emu kill",15000);}
                     catch(IOException ex){
@@ -381,10 +383,10 @@ sealed class AndroidSession : IDisposable {
                         if(!save)throw;
                     }
                 }
-                if(running){
-                    if(save && managed)AwaitSave();
-                    else started.WaitForExit(save?30000:5000);
-                }else if(job==null && !started.HasExited)started.Kill();
+                // It may even have saved and ended by itself.
+                if(save && managed && serial!=null)AwaitSave();
+                else if(running)started.WaitForExit(save?30000:5000);
+                else if(job==null && !started.HasExited)started.Kill();
             }catch(Exception ex){Debug.WriteLine(ex.Message);}
             finally{if(job!=null)job.Dispose();job=null;started.Dispose();started=null;}
         }
