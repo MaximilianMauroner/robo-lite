@@ -56,15 +56,15 @@ sealed class AndroidSession : IDisposable {
     static extern bool SetInformationJobObject(SafeFileHandle h,int kind,ref JobLimits limits,int length);
     [DllImport("kernel32.dll")]
     static extern bool AssignProcessToJobObject(SafeFileHandle h,IntPtr process);
-    void TrackEmulator(){
+    // Closing the handle ends the process together with everything it has started.
+    internal static SafeFileHandle Track(Process process){
         var limits=new JobLimits{Flags=0x2000}; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        job=CreateJobObject(IntPtr.Zero,null);
-        if(job.IsInvalid || !SetInformationJobObject(job,9,ref limits,Marshal.SizeOf(limits)) ||
-            !AssignProcessToJobObject(job,started.Handle)){
-            // Some managed Windows environments disallow nested jobs. Still use graceful shutdown.
-            job.Dispose();
-            job=null;
-        }
+        var job=CreateJobObject(IntPtr.Zero,null);
+        if(!job.IsInvalid && SetInformationJobObject(job,9,ref limits,Marshal.SizeOf(limits)) &&
+            AssignProcessToJobObject(job,process.Handle))return job;
+        // Some managed Windows environments disallow nested jobs. Still use graceful shutdown.
+        job.Dispose();
+        return null;
     }
     string serial;
     public string Serial {get{return serial;}}
@@ -121,6 +121,32 @@ sealed class AndroidSession : IDisposable {
             if(p.ExitCode!=0) throw Errors.Android(error.Result+" "+result).Fail();
             return result;
         }
+    }
+    // Android's connection drops for a moment shortly after a resume, and a command sent
+    // just then never returns. Ask again soon, but give a slow PC more time each time.
+    string Patient(string args){
+        foreach(int limit in new[]{5000,10000}){
+            try{return Adb(args,limit);}
+            catch(AppFailure ex){Debug.WriteLine(ex.Message);}
+        }
+        return Adb(args,45000);
+    }
+    // ADB can lose a running Android for good. Its service finds it again after a restart.
+    void Renew(){
+        try{Adb("kill-server",5000);}
+        catch(AppFailure ex){Debug.WriteLine(ex.Message);}
+        WarmUp();
+    }
+    // Is Android still connected? If not, reconnect. Android itself keeps running.
+    public bool Reachable(){
+        for(int i=0;i<12;i++){
+            try{if(FindEmulator()==serial && Adb("-s "+serial+" shell echo ok",5000)=="ok")return true;}
+            catch(AppFailure ex){Debug.WriteLine(ex.Message);}
+            if(!OwnsEmulator || started.HasExited)return false;
+            if(i==1)Renew();
+            Thread.Sleep(500);
+        }
+        return false;
     }
     static bool Running(){
         string own=Path.Combine(Bootstrap.Root,"emulator")+Path.DirectorySeparatorChar;
@@ -232,9 +258,11 @@ sealed class AndroidSession : IDisposable {
                 start.EnvironmentVariables["ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL"]=SaveSeconds.ToString();
             }
             started=Process.Start(start);
-            TrackEmulator();
+            job=Track(started);
         }
         var timer=Stopwatch.StartNew();
+        int patience=quick?5000:15000;
+        bool renewed=!quick;
         while(true){
             cancel.ThrowIfCancellationRequested();
             if(started!=null && started.HasExited && started.ExitCode!=0)
@@ -244,8 +272,9 @@ sealed class AndroidSession : IDisposable {
             if(serial!=null){
                 // One round trip reports the milestones of a cold start.
                 string stage="";
-                try{stage=Adb("-s "+serial+" shell \"getprop sys.boot_completed; service check package\"");}
+                try{stage=Adb("-s "+serial+" shell \"getprop sys.boot_completed; service check package\"",patience);}
                 catch(AppFailure){
+                    patience=Math.Min(15000,patience+5000);
                     // A busy tablet can miss a single answer.
                     if(started==null)throw;
                 }
@@ -253,6 +282,7 @@ sealed class AndroidSession : IDisposable {
                 if(progress!=null && !quick)progress(stage.Contains("package: found")?
                     "Android ist fast bereit …":"Android startet …",-1);
             }
+            if(!renewed && timer.Elapsed.TotalSeconds>12){renewed=true;Renew();}
             // Android waits for blocks that are still being downloaded. That is not a hang.
             if(Bootstrap.Arriving)timer.Restart();
             if(timer.Elapsed.TotalSeconds>=(!quick?420:legacy?180:45))
@@ -264,7 +294,7 @@ sealed class AndroidSession : IDisposable {
     // Precaution: write Android's pending changes to disk, so that a later power loss
     // has less to destroy. A saved session alone keeps them in the memory image.
     void Flush(){
-        try{Adb("-s "+serial+" shell sync",20000);}
+        try{Patient("-s "+serial+" shell sync");}
         catch(IOException ex){Debug.WriteLine(ex.Message);}
     }
     public void Install(string apk,string package){
@@ -276,7 +306,7 @@ sealed class AndroidSession : IDisposable {
         InstalledSize.Refresh();
     }
     public void Require(string package){
-        if(!Adb("-s "+serial+" shell \"pm path "+package+" || true\"",60000).StartsWith("package:",StringComparison.Ordinal))
+        if(!Patient("-s "+serial+" shell \"pm path "+package+" || true\"").StartsWith("package:",StringComparison.Ordinal))
             throw Errors.NotInstalled.Fail();
     }
     public long Version(string package){
@@ -325,7 +355,8 @@ sealed class AndroidSession : IDisposable {
         if(started!=null){
             try{
                 if(serial==null)serial=FindEmulator();
-                if(serial!=null && FindEmulator()==serial){
+                bool reachable=serial!=null && (save?Reachable():FindEmulator()==serial);
+                if(reachable){
                     if(save)Flush();
                     try{Adb("-s "+serial+" emu kill",6000);}
                     catch(IOException ex){
@@ -334,11 +365,10 @@ sealed class AndroidSession : IDisposable {
                         if(!save)throw;
                     }
                 }
-                if(serial!=null){
+                if(reachable){
                     if(save && managed)AwaitSave();
                     else started.WaitForExit(save?30000:5000);
-                }
-                else if(job==null && !started.HasExited)started.Kill();
+                }else if(job==null && !started.HasExited)started.Kill();
             }catch(Exception ex){Debug.WriteLine(ex.Message);}
             finally{if(job!=null)job.Dispose();job=null;started.Dispose();started=null;}
         }

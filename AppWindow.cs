@@ -183,7 +183,7 @@ sealed class AppWindow {
             catch(Exception ex){Debug.WriteLine(ex.Message);failed();}
         }).ConfigureAwait(false);
     }
-    async Task ShowApp(bool silent,bool software){
+    async Task ShowApp(bool silent,bool software,bool again=false){
         string iconDir=Path.Combine(Bootstrap.Root,"Fenstersymbol");
         Directory.CreateDirectory(iconDir);
         using(var icon=Icon.ExtractAssociatedIcon(typeof(AppWindow).Assembly.Location))
@@ -202,7 +202,8 @@ sealed class AppWindow {
             RedirectStandardError=true,RedirectStandardOutput=true,StandardErrorEncoding=Encoding.UTF8,StandardOutputEncoding=Encoding.UTF8};
         start.EnvironmentVariables["ADB"]=session.AdbPath;
         start.EnvironmentVariables["SCRCPY_ICON_DIR"]=iconDir;
-        using(var window=Process.Start(start)){
+        using(var window=Process.Start(start))
+        using(var tree=AndroidSession.Track(window)){
             var opened=new TaskCompletionSource<int>();
             var skipped=new TaskCompletionSource<bool>();
             Func<StreamReader,Task<string>> read=stream=>Task.Factory.StartNew(()=>{
@@ -237,7 +238,7 @@ sealed class AppWindow {
                         HideOwner();
                         ShowWindowAsync(handle,3); // SW_MAXIMIZE, retaining the taskbar and Snap
                         SetForegroundWindow(handle);
-                    }else if(cancel.IsCancellationRequested || timer.Elapsed.TotalSeconds>55){
+                    }else if(cancel.IsCancellationRequested || timer.Elapsed.TotalSeconds>(again?55:20)){
                         window.Kill();
                         window.WaitForExit();
                         break;
@@ -261,13 +262,21 @@ sealed class AppWindow {
             // Do not start an app while Android is being updated or saved.
             opened.TrySetResult(-1);skipped.TrySetResult(false);
             await rescue;
+            // Its ADB helpers can hang and would keep the output below open forever.
+            if(tree!=null)tree.Dispose();
             if(cancel.IsCancellationRequested)return;
             if(!visible || window.ExitCode!=0){
-                string log=(await output)+"\n"+(await error);
+                await Task.WhenAny(Task.WhenAll(output,error),Task.Delay(3000));
+                string log=(output.IsCompleted?output.Result:"")+"\n"+(error.IsCompleted?error.Result:"");
                 bool retryAudio=!silent && log.Contains("Could not open audio device");
                 bool retryVideo=!software && (log.Contains("D3D11") || log.Contains("renderer"));
                 if(!visible && (retryAudio || retryVideo)){
-                    await ShowApp(silent || retryAudio,software || retryVideo);
+                    await ShowApp(silent || retryAudio,software || retryVideo,again);
+                    return;
+                }
+                // Usually the connection to Android has just dropped. Reconnect and try once more.
+                if(!again && await Task.Run(()=>session.Reachable())){
+                    await ShowApp(silent,software,true);
                     return;
                 }
                 try{File.WriteAllText(Path.Combine(Bootstrap.Root,"Fensterfehler.log"),log);}
