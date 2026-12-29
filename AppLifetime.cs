@@ -66,17 +66,27 @@ sealed class AppLifetime : IDisposable {
         int id;
         return m.Success && int.TryParse(m.Groups[1].Value,out id)?id:-1;
     }
-    // After a long break, Android can open the window but lose the request to start the app in it.
-    // The user would face an empty window. Ask again until the app has appeared once.
-    public async void Ensure(int id){
+    // scrcpy waits one second for its display and then does not start the app at all. A slow PC needs
+    // longer, and Android's clock jumps ahead after a long break. The user would face an empty
+    // window, so ask again until the app has appeared once. "skipped" is scrcpy's own report.
+    internal static bool Skipped(string line){return line!=null && line.Contains("No known display id to start app");}
+    public async void Ensure(int id,Func<bool> skipped){
         if(events==null || id<=0)return;
         var timer=Stopwatch.StartNew();
         int empty=0;
-        while(Volatile.Read(ref disposed)==0 && timer.Elapsed.TotalSeconds<90){
-            await Task.Delay(1000).ConfigureAwait(false);
+        bool asked=false;
+        while(Volatile.Read(ref disposed)==0 && timer.Elapsed.TotalSeconds<180){
+            await Task.Delay(asked?1000:300).ConfigureAwait(false);
             if(Volatile.Read(ref disposed)!=0)return;
             try{
-                string dump=session.Activities();
+                if(!asked && skipped()){
+                    asked=true;
+                    session.Launch(package,id);
+                    continue;
+                }
+                if(!asked && timer.Elapsed.TotalSeconds<1)continue;
+                asked=true;
+                string dump=session.Activities(15000);
                 if(Empty(dump,id)){
                     if(++empty%4!=2)continue; // twice in a row, then every few seconds
                     if(Volatile.Read(ref disposed)==0)session.Launch(package,id);

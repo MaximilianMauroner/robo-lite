@@ -67,6 +67,7 @@ class ErrorsTest {
             throw new Exception("Package pins");
         if(AndroidSession.CoresIn("77",77)!=2 || AndroidSession.CoresIn("77/4",77)!=4 || AndroidSession.CoresIn("78/4",77)!=0 || AndroidSession.CoresIn("77/9",77)!=0 || AndroidSession.CoresIn("",77)!=0)throw new Exception("saved session marker");
         if(AppLifetime.NewDisplay("[server] INFO: New display: 720x1280/160 (id=12)")!=12 || AppLifetime.NewDisplay("INFO: Renderer: direct3d")!=-1 || AppLifetime.NewDisplay(null)!=-1)throw new Exception("window display");
+        if(!AppLifetime.Skipped("[server] ERROR: No known display id to start app \"org.example.demo\"") || AppLifetime.Skipped(null))throw new Exception("skipped start");
         if(AndroidSession.CoresFor(2)!=2 || AndroidSession.CoresFor(4)!=2 || AndroidSession.CoresFor(8)!=4 || AndroidSession.CoresFor(16)!=4)
             throw new Exception("Android cores");
         checks+=5;
@@ -247,8 +248,10 @@ class ErrorsTest {
             File.WriteAllText(Path.Combine(files.FullName,"test"),"managed");
             var keep=Path.Combine(owned,"personal.apk");
             File.WriteAllText(keep,"personal");
+            Directory.CreateDirectory(Path.Combine(owned,"Android",Guid.NewGuid().ToString("N"),"files")); // power loss during a download
+            foreach(string held in new[]{"Sitzung-Einrichtung.lock","Einrichtung.lock"})File.WriteAllText(Path.Combine(owned,"Android",held),"");
             Removal.Data(owned,"RoboLite");
-            if(Directory.Exists(files.FullName) || !File.Exists(keep))throw new Exception("Cleanup scope");
+            if(Directory.Exists(files.FullName) || !File.Exists(keep) || Directory.Exists(Path.Combine(owned,"Android")))throw new Exception("Cleanup scope");
             checks+=4;
             var pure=new UpdateProfile{Package=Manusa.Package,Url=Manusa.Latest,Code=1090700,Automatic=true};
             if(!pure.Pure || !pure.NeedsConfirmation || pure.Validate().Host!="d.apkpure.net" ||

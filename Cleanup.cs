@@ -30,7 +30,7 @@ static class Removal {
         if(Directory.Exists(root) && !Linked(root)){
             foreach(string path in Directory.GetDirectories(root)){
                 string name=Path.GetFileName(path);
-                if(Regex.IsMatch(name,@"\A(platform-tools|emulator|scrcpy-win64-v[0-9.]+|Fenstersymbol)(\.alt-[a-f0-9]{32})?\z"))
+                if(Regex.IsMatch(name,@"\A(platform-tools|emulator|scrcpy-win64-v[0-9.]+|Fenstersymbol)(\.alt-[a-f0-9]{32})?\z|\A[a-f0-9]{32}\z"))
                     DeleteTree(path);
             }
             string avd=Path.Combine(root,"avd");
@@ -59,6 +59,7 @@ static class Removal {
             }
             File.Delete(Path.Combine(root,"Fensterfehler.log"));
             File.Delete(Path.Combine(root,"App-Fehler.txt"));
+            File.Delete(Path.Combine(root,"Einrichtung.lock")); // 0.0.5
             foreach(string file in Directory.GetFiles(root,"Sitzung-*.lock"))File.Delete(file);
             Empty(root);
         }

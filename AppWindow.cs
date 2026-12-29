@@ -193,19 +193,21 @@ sealed class AppWindow {
         start.EnvironmentVariables["ADB"]=session.AdbPath;
         start.EnvironmentVariables["SCRCPY_ICON_DIR"]=iconDir;
         using(var window=Process.Start(start)){
-            var error=window.StandardError.ReadToEndAsync();
-            int shown;
+            bool skipped=false;
             var opened=new TaskCompletionSource<int>();
-            var output=Task.Run(()=>{
+            Func<StreamReader,string> read=stream=>{
                 var all=new StringBuilder();
                 string line;
-                while((line=window.StandardOutput.ReadLine())!=null){
+                while((line=stream.ReadLine())!=null){
                     all.AppendLine(line);
-                    if((shown=AppLifetime.NewDisplay(line))>0)opened.TrySetResult(shown);
+                    int shown=AppLifetime.NewDisplay(line);
+                    if(shown>0)opened.TrySetResult(shown);
+                    if(AppLifetime.Skipped(line))Volatile.Write(ref skipped,true);
                 }
-                opened.TrySetResult(-1);
                 return all.ToString();
-            });
+            };
+            var error=Task.Run(()=>read(window.StandardError));
+            var output=Task.Run(()=>read(window.StandardOutput));
             bool visible=false;
             var timer=Stopwatch.StartNew();
             while(!window.HasExited){
@@ -234,7 +236,7 @@ sealed class AppWindow {
                         },null);
                     })){
                         var watch=lifetime;
-                        var ensured=opened.Task.ContinueWith(t=>watch.Ensure(t.Result),TaskScheduler.Default);
+                        var ensured=opened.Task.ContinueWith(t=>watch.Ensure(t.Result,()=>Volatile.Read(ref skipped)),TaskScheduler.Default);
                         try{await Task.Run(()=>window.WaitForExit());}
                         finally{mirror=IntPtr.Zero;}
                     }

@@ -69,7 +69,7 @@ sealed class AndroidSession : IDisposable {
     string serial;
     public string Serial {get{return serial;}}
     public bool OwnsEmulator {get{return managed && started!=null;}}
-    public string Activities(){return Adb("-s "+serial+" shell dumpsys activity activities",3500);}
+    public string Activities(int timeout=3500){return Adb("-s "+serial+" shell dumpsys activity activities",timeout);}
     public void Launch(string package,int display){
         // "am start -p" cannot find launcher screens and still reports success. Name the screen.
         const string intent=" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER ";

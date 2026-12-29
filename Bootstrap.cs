@@ -199,7 +199,7 @@ static class Bootstrap {
     // Only one window may set Android up. Another one would take the unfinished image for a leftover.
     public static FileStream Reserve(){
         Directory.CreateDirectory(Root);
-        try{return File.Open(Path.Combine(Root,"Einrichtung.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
+        try{return File.Open(Path.Combine(Root,"Sitzung-Einrichtung.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
         catch(IOException){throw Errors.ProfileBusy.Fail();}
     }
     // Downloads everything. Calls bootable() as soon as Android can already be started.
