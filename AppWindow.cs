@@ -175,18 +175,14 @@ sealed class AppWindow {
     }
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
-    // Without a connection scrcpy can stay behind after its window was closed. True if it had to be ended.
-    static bool AwaitClose(Process process,IntPtr handle){
-        while(!process.WaitForExit(300)){
-            if(IsWindow(handle) && IsWindowVisible(handle))continue;
-            if(process.WaitForExit(5000))break;
-            try{process.Kill();}
-            catch(InvalidOperationException){}
-            catch(System.ComponentModel.Win32Exception){}
-            process.WaitForExit(5000);
-            return true;
-        }
-        return false;
+    static void End(Process process){
+        try{process.Kill();}
+        catch(InvalidOperationException){} // The user was faster.
+        catch(System.ComponentModel.Win32Exception){}
+        process.WaitForExit(5000);
+    }
+    static void AwaitClose(Process process,IntPtr handle){
+        while(!process.WaitForExit(100) && IsWindow(handle) && IsWindowVisible(handle)){}
     }
     // Start the app once when scrcpy reports that it did not. Otherwise its window stays empty.
     async Task StartSkipped(Task<int> opened,Task<bool> skipped,Action failed){
@@ -199,6 +195,7 @@ sealed class AppWindow {
         }).ConfigureAwait(false);
     }
     async Task ShowApp(bool silent,bool software,bool again=false){
+        if(cancel.IsCancellationRequested)return;
         string iconDir=Path.Combine(Bootstrap.Root,"Fenstersymbol");
         Directory.CreateDirectory(iconDir);
         using(var icon=Icon.ExtractAssociatedIcon(typeof(AppWindow).Assembly.Location))
@@ -221,6 +218,9 @@ sealed class AppWindow {
         using(var tree=AndroidSession.Track(window)){
             var opened=new TaskCompletionSource<int>();
             var skipped=new TaskCompletionSource<bool>();
+            var timer=Stopwatch.StartNew();
+            double gone=0,dropped=0;
+            bool failed=false,stuck=false;
             Func<StreamReader,Task<string>> read=stream=>Task.Factory.StartNew(()=>{
                 var all=new StringBuilder();
                 string line;
@@ -229,6 +229,7 @@ sealed class AppWindow {
                     int id=AppLifetime.NewDisplay(line);
                     if(id>0)opened.TrySetResult(id);
                     if(AppLifetime.Skipped(line))skipped.TrySetResult(true);
+                    if(AppLifetime.Dropped(line))Interlocked.Exchange(ref dropped,timer.Elapsed.TotalSeconds);
                 }
                 return all.ToString();
             },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
@@ -236,12 +237,10 @@ sealed class AppWindow {
             var output=read(window.StandardOutput);
             var rescue=StartSkipped(opened.Task,skipped.Task,()=>{
                 // An empty window helps nobody. Close it, which reports error 49 below.
-                try{window.Kill();}
-                catch(InvalidOperationException){} // The user was faster.
-                catch(System.ComponentModel.Win32Exception){}
+                Volatile.Write(ref failed,true);
+                End(window);
             });
-            bool visible=false,closed=false;
-            var timer=Stopwatch.StartNew();
+            bool visible=false;
             while(!window.HasExited){
                 if(!visible){
                     window.Refresh();
@@ -254,8 +253,7 @@ sealed class AppWindow {
                         ShowWindowAsync(handle,3); // SW_MAXIMIZE, retaining the taskbar and Snap
                         SetForegroundWindow(handle);
                     }else if(cancel.IsCancellationRequested || timer.Elapsed.TotalSeconds>(again?55:20)){
-                        window.Kill();
-                        window.WaitForExit();
+                        End(window);
                         break;
                     }
                 }
@@ -267,7 +265,13 @@ sealed class AppWindow {
                                 endedInAndroid=PostMessage(current,0x10,IntPtr.Zero,IntPtr.Zero); // WM_CLOSE
                         },null);
                     })){
-                        try{closed=await Task.Run(()=>AwaitClose(window,current));}
+                        try{
+                            await Task.Run(()=>AwaitClose(window,current));
+                            gone=timer.Elapsed.TotalSeconds;
+                            // Without a connection scrcpy itself can stay behind.
+                            stuck=await Task.Run(()=>!window.WaitForExit(5000));
+                            if(stuck)End(window);
+                        }
                         finally{mirror=IntPtr.Zero;}
                     }
                     break;
@@ -279,8 +283,11 @@ sealed class AppWindow {
             await rescue;
             // Its ADB helpers can hang and would keep the output below open forever.
             if(tree!=null)tree.Dispose();
-            if(closed || cancel.IsCancellationRequested)return;
-            if(!visible || window.ExitCode!=0){
+            if(cancel.IsCancellationRequested || endedInAndroid)return;
+            bool empty=Volatile.Read(ref failed);
+            double at=Interlocked.CompareExchange(ref dropped,0,0);
+            bool lost=visible && !AppLifetime.ClosedByUser(at,gone);
+            if(!visible || lost || empty || at<=0 && !stuck && window.ExitCode!=0){
                 await Task.WhenAny(Task.WhenAll(output,error),Task.Delay(3000));
                 string log=(output.IsCompleted?output.Result:"")+"\n"+(error.IsCompleted?error.Result:"");
                 bool retryAudio=!silent && log.Contains("Could not open audio device");
@@ -290,9 +297,17 @@ sealed class AppWindow {
                     return;
                 }
                 // Usually the connection to Android has just dropped. Reconnect and try once more.
-                if(!again && await Task.Run(()=>session.Reachable())){
-                    await ShowApp(silent,software,true);
-                    return;
+                // A later drop of a window that has worked for a while counts as a new one.
+                if(lost && (!again || gone>30) || !visible && !again){
+                    if(lost){
+                        work.Begin(Step,3,"Die Verbindung zu Android wird wiederhergestellt …");
+                        if(owner!=null)owner.Show();
+                    }
+                    if(await Task.Run(()=>session.Reachable())){
+                        await ShowApp(silent,software,true);
+                        return;
+                    }
+                    if(cancel.IsCancellationRequested)return;
                 }
                 try{File.WriteAllText(Path.Combine(Bootstrap.Root,"Fensterfehler.log"),log);}
                 catch(IOException){}catch(UnauthorizedAccessException){}

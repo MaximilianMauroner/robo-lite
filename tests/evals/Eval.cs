@@ -12,7 +12,7 @@ using System.Windows.Forms;
 // Compiled together with the sources of one version by run.py. Drives the real windows of that version
 // through reflection, so the same file fits every release. The last line of the log is the result.
 //   Eval.exe <data folder> <log> setup [cancel after s]
-//   Eval.exe <data folder> <log> open [slow-display | pause | uninstall | quit | drop:<ms> | cancel:<ms>]
+//   Eval.exe <data folder> <log> open [slow-display | pause | uninstall | quit | drop:<ms> | drop-close:<ms> | cancel:<ms>]
 //   Eval.exe <data folder> <log> stop
 static class Eval {
     const BindingFlags Any=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public;
@@ -70,7 +70,7 @@ static class Eval {
             if(state!=shown){shown=state;lastChange=clock.Elapsed.TotalSeconds;}
             if(step=="Wait")quiet=Math.Max(quiet,clock.Elapsed.TotalSeconds-lastChange);
             if(step=="Confirm" && !confirmed && next.Enabled){confirmed=true;Log("confirm");next.PerformClick();}
-            if(step=="Wait" && cancelAt>=0 && !cancelled && Now>cancelAt){cancelled=true;Log("cancel");next.PerformClick();}
+            if(step=="Wait" && cancelAt>=0 && !cancelled && Now>cancelAt){cancelled=true;Set("cancelled",true);next.PerformClick();}
             if((bool)field("working"))return; // It still cleans up and refuses to close.
             if(step=="Ready" || cancelled && step=="Review"){
                 timer.Stop();
@@ -104,11 +104,23 @@ static class Eval {
         Set("closed",Now);
     }
     static void User(string fault,int at,ManualResetEvent ended){
+        // A drop at 0-999 ms counts from the start of scrcpy, a later one from the visible app.
+        bool early=fault.StartsWith("drop") && at<1000,late=fault.StartsWith("drop") && !early;
         while(Window()==IntPtr.Zero){
-            if(fault.StartsWith("drop") && Mirrors().Count>0)break;
+            if(early && Mirrors().Count>0)break;
             if(ended.WaitOne(20))return;
         }
-        if(fault.StartsWith("drop")){Thread.Sleep(at);Run("reconnect");Log("connection dropped");Thread.Sleep(3000);}
+        if(late)while(!OnScreen())if(ended.WaitOne(200))return;
+        if(early || late){
+            Thread.Sleep(at);
+            var before=Mirrors();
+            Set("armed",Run("reconnect").Contains("reconnecting"));
+            Thread.Sleep(700);
+            if(fault.StartsWith("drop-close")){Close(ended);return;}
+            // The window that lost its connection stays for two seconds.
+            while(Mirrors().Exists(before.Contains) && Now<120)if(ended.WaitOne(50))return;
+            Set("window lost",Now);
+        }
         while(Window()==IntPtr.Zero)if(ended.WaitOne(50))return;
         Set("window",Now);
         // On a slow start the app may take its time. After 45 s a user has given up on an empty window.
@@ -116,6 +128,11 @@ static class Eval {
         while(Now<from+45 && !(OnScreen() && Window()!=IntPtr.Zero))if(ended.WaitOne(200))return;
         if(OnScreen())Set("app",Now);
         Set("boot",Shell("cat /proc/sys/kernel/random/boot_id"));
+        // Proves later which state was saved. An old session would bring back the old value.
+        string note=Guid.NewGuid().ToString("N");
+        Set("found",Shell("getprop debug.eval"));
+        Shell("setprop debug.eval "+note);
+        Set("left",Shell("getprop debug.eval"));
         if(fault=="slow-display")Background(SlowDisplay);
         if(fault=="pause")Background(Pause);
         if(fault=="uninstall"){Shell("pm uninstall -k "+Manusa.Package);Shell("sync");}
@@ -124,9 +141,20 @@ static class Eval {
             Shell("am force-stop "+Manusa.Package);
             Set("closes itself",ended.WaitOne(20000));
         }
+        Close(ended);
+    }
+    // One click on X must be enough.
+    static void Close(ManualResetEvent ended){
         Set("closing",Now);
-        // Robo-Lite may have opened a new window in the meantime, so always close the current one.
-        do{var window=Window();if(window!=IntPtr.Zero)PostMessage(window,0x10,IntPtr.Zero,IntPtr.Zero);}while(!ended.WaitOne(1000));
+        var before=Mirrors();
+        var window=Window();
+        if(window!=IntPtr.Zero)PostMessage(window,0x10,IntPtr.Zero,IntPtr.Zero);
+        while(!ended.WaitOne(100))if(Mirrors().Exists(id=>!before.Contains(id))){
+            Set("reopened",true);
+            while(Window()==IntPtr.Zero)if(ended.WaitOne(100))return;
+            PostMessage(Window(),0x10,IntPtr.Zero,IntPtr.Zero);
+            ended.WaitOne();
+        }
     }
 
     // ---- Faults inside Android. They wait there and act at the next start. ----

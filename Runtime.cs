@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -98,7 +99,7 @@ sealed class AndroidSession : IDisposable {
                 lease=File.Open(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
                 break;
             }catch(IOException){
-                if(!managed || !cancel.CanBeCanceled || timer.Elapsed.TotalSeconds>SaveSeconds+30 ||
+                if(!managed || !cancel.CanBeCanceled || timer.Elapsed.TotalSeconds>SaveSeconds+90 ||
                    (timer.ElapsedMilliseconds>500 && !File.Exists(Closing)))
                     throw Errors.ProfileBusy.Fail();
                 if(progress!=null && File.Exists(Closing)){
@@ -116,7 +117,11 @@ sealed class AndroidSession : IDisposable {
         using(var p=Process.Start(start)){
             var output=p.StandardOutput.ReadToEndAsync();
             var error=p.StandardError.ReadToEndAsync();
-            if(!p.WaitForExit(timeout)){try{p.Kill();}catch(InvalidOperationException){}throw Errors.AndroidTimeout.Fail();}
+            // A service that this command had to start can keep its output open.
+            if(!p.WaitForExit(timeout) || !Task.WaitAll(new Task[]{output,error},3000)){
+                try{p.Kill();}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+                throw Errors.AndroidTimeout.Fail();
+            }
             string result=output.Result.Trim();
             if(p.ExitCode!=0) throw Errors.Android(error.Result+" "+result).Fail();
             return result;
@@ -129,24 +134,31 @@ sealed class AndroidSession : IDisposable {
             try{return Adb(args,limit);}
             catch(AppFailure ex){Debug.WriteLine(ex.Message);}
         }
+        if(OwnsEmulator)Reachable();
         return Adb(args,45000);
     }
     // ADB can lose a running Android for good. Its service finds it again after a restart.
     void Renew(){
         try{Adb("kill-server",5000);}
         catch(AppFailure ex){Debug.WriteLine(ex.Message);}
-        WarmUp();
+        WarmUp(10000);
     }
     // Is Android still connected? If not, reconnect. Android itself keeps running.
     public bool Reachable(){
-        for(int i=0;i<12;i++){
-            try{if(FindEmulator()==serial && Adb("-s "+serial+" shell echo ok",5000)=="ok")return true;}
+        var timer=Stopwatch.StartNew();
+        for(int i=0;i==0 || timer.Elapsed.TotalSeconds<25;i++){
+            try{if(Adb("-s "+serial+" shell echo ok",5000)=="ok")return true;}
             catch(AppFailure ex){Debug.WriteLine(ex.Message);}
             if(!OwnsEmulator || started.HasExited)return false;
             if(i==1)Renew();
             Thread.Sleep(500);
         }
         return false;
+    }
+    // Is this our Android? Asks the emulator itself, which answers even if the connection to Android is lost.
+    bool Mine(string device){
+        try{return Adb("-s "+device+" emu avd name",6000).Split('\n')[0].Trim()==target;}
+        catch(AppFailure ex){Debug.WriteLine(ex.Message);return false;}
     }
     static bool Running(){
         string own=Path.Combine(Bootstrap.Root,"emulator")+Path.DirectorySeparatorChar;
@@ -159,15 +171,15 @@ sealed class AndroidSession : IDisposable {
         return false;
     }
     // Start ADB's background service ahead of time. Failing here has no consequence.
-    public static void WarmUp(){
-        try{using(Process.Start(new ProcessStartInfo(Path.Combine(Bootstrap.Root,"platform-tools","adb.exe"),"start-server"){
-            UseShellExecute=false,CreateNoWindow=true})){}}
+    public static void WarmUp(int wait=0){
+        try{using(var p=Process.Start(new ProcessStartInfo(Path.Combine(Bootstrap.Root,"platform-tools","adb.exe"),"start-server"){
+            UseShellExecute=false,CreateNoWindow=true}))if(wait>0)p.WaitForExit(wait);}
         catch(System.ComponentModel.Win32Exception ex){Debug.WriteLine(ex.Message);}
     }
     string FindEmulator(){
         foreach(Match m in Regex.Matches(Adb("devices"),@"(?m)^(emulator-[0-9]+)\s+device\b")){
             string device=m.Groups[1].Value;
-            if(Adb("-s "+device+" emu avd name").Split('\n')[0].Trim()==target)return device;
+            if(Mine(device))return device;
         }
         return null;
     }
@@ -262,7 +274,7 @@ sealed class AndroidSession : IDisposable {
         }
         var timer=Stopwatch.StartNew();
         int patience=quick?5000:15000;
-        bool renewed=!quick;
+        bool renewed=!quick,lost=true;
         while(true){
             cancel.ThrowIfCancellationRequested();
             if(started!=null && started.HasExited && started.ExitCode!=0)
@@ -272,8 +284,9 @@ sealed class AndroidSession : IDisposable {
             if(serial!=null){
                 // One round trip reports the milestones of a cold start.
                 string stage="";
-                try{stage=Adb("-s "+serial+" shell \"getprop sys.boot_completed; service check package\"",patience);}
+                try{stage=Adb("-s "+serial+" shell \"getprop sys.boot_completed; service check package\"",patience);lost=false;}
                 catch(AppFailure){
+                    lost=true;
                     patience=Math.Min(15000,patience+5000);
                     // A busy tablet can miss a single answer.
                     if(started==null)throw;
@@ -282,7 +295,8 @@ sealed class AndroidSession : IDisposable {
                 if(progress!=null && !quick)progress(stage.Contains("package: found")?
                     "Android ist fast bereit …":"Android startet …",-1);
             }
-            if(!renewed && timer.Elapsed.TotalSeconds>12){renewed=true;Renew();}
+            // An Android that answers is only slow. Restarting ADB would not help it.
+            if(!renewed && lost && timer.Elapsed.TotalSeconds>12){renewed=true;Renew();}
             // Android waits for blocks that are still being downloaded. That is not a hang.
             if(Bootstrap.Arriving)timer.Restart();
             if(timer.Elapsed.TotalSeconds>=(!quick?420:legacy?180:45))
@@ -293,8 +307,9 @@ sealed class AndroidSession : IDisposable {
     }
     // Precaution: write Android's pending changes to disk, so that a later power loss
     // has less to destroy. A saved session alone keeps them in the memory image.
-    void Flush(){
-        try{Patient("-s "+serial+" shell sync");}
+    void Flush(bool patient=true){
+        string sync="-s "+serial+" shell sync";
+        try{if(patient)Patient(sync);else Adb(sync,20000);}
         catch(IOException ex){Debug.WriteLine(ex.Message);}
     }
     public void Install(string apk,string package){
@@ -355,9 +370,10 @@ sealed class AndroidSession : IDisposable {
         if(started!=null){
             try{
                 if(serial==null)serial=FindEmulator();
-                bool reachable=serial!=null && (save?Reachable():FindEmulator()==serial);
-                if(reachable){
-                    if(save)Flush();
+                // Saving needs only the emulator, not a working connection to Android.
+                if(save && serial!=null && Reachable())Flush(false);
+                bool mine=serial!=null && Mine(serial);
+                if(mine){
                     try{Adb("-s "+serial+" emu kill",6000);}
                     catch(IOException ex){
                         // A busy tablet may answer late but still save.
@@ -365,7 +381,7 @@ sealed class AndroidSession : IDisposable {
                         if(!save)throw;
                     }
                 }
-                if(reachable){
+                if(mine){
                     if(save && managed)AwaitSave();
                     else started.WaitForExit(save?30000:5000);
                 }else if(job==null && !started.HasExited)started.Kill();

@@ -2,7 +2,7 @@
 """Run the same situations against several releases and compare them (WSL on a Windows PC with WHPX).
 
   python3 tests/evals/run.py                          # v0.0.4, v0.0.5 and HEAD
-  python3 tests/evals/run.py v0.0.5 HEAD --only reopen,pause --repeat 5
+  python3 tests/evals/run.py v0.0.5 HEAD --only reopen,20-s-pause --repeat 5
 
 Everything lives in %TEMP%\\robolite-evals. An installed Robo-Lite is not touched. Each version needs
 about 6 GB there and about 10 minutes. Emulators share one name, so nothing runs in parallel.
@@ -29,7 +29,7 @@ class Version:
         self.ref = ref
         self.commit = subprocess.check_output(["git", "rev-parse", "--short", ref + "^{commit}"], cwd=REPO, text=True).strip()
         self.src, self.data, self.log = work / "src" / self.commit, work / "data" / self.commit, work / "log" / self.commit
-        self.exe, self.boot, self.rows = self.src / "Eval.exe", None, []
+        self.exe, self.left, self.rows = self.src / "Eval.exe", None, []
 
     def build(self):
         shutil.rmtree(self.src, ignore_errors=True)
@@ -50,6 +50,11 @@ class Version:
         return subprocess.Popen([self.exe, windows(data), windows(log), *args], cwd="/mnt/c",
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    def stop(self, data):
+        subprocess.run(["taskkill.exe", "/f", "/im", "Eval.exe"], capture_output=True, cwd="/mnt/c", timeout=60)
+        if data.exists():
+            self.start(data, self.log / "stop", "stop").wait(60)
+
     def run(self, name, *args, data=None, limit=240):
         data = data or self.data
         data.mkdir(parents=True, exist_ok=True)
@@ -69,15 +74,15 @@ class Version:
                 start, process = time.time(), self.start(data, log, *args)
         hung = time.time() >= start + limit
         if hung:
-            subprocess.run(["taskkill.exe", "/f", "/im", "Eval.exe"], capture_output=True, cwd="/mnt/c", timeout=60)
-            self.start(data, log.with_suffix(".stop"), "stop").wait(60)
+            self.stop(data)
         process.kill()
         if not hung and "RESULT " not in output:
             sys.exit("The harness itself failed in '%s':\n%s" % (name, output[-1500:]))
         result = json.loads(output.rsplit("RESULT ", 1)[1]) if not hung else {}
         result.update(hung=hung, seconds=result.get("seconds", round(time.time() - start, 1)))
-        boot = result.get("boot")
-        result["kept"], self.boot = bool(boot) and boot == self.boot, boot or self.boot
+        # A note in Android's memory: only the session saved by the previous run knows its text.
+        result["kept"] = bool(self.left) and result.get("found") == self.left
+        self.left = result.get("left")
         return result
 
     def add(self, scenario, passed, seconds, note, raw):
@@ -88,14 +93,14 @@ class Version:
     def open(self, name, fault=None, **options):
         return self.run(name, "open", *([fault] if fault else []), **options)
 
-    def opened(self, scenario, result, need_session=True):
-        """Pass: the app itself is visible, nothing hung and, where it matters, the session survived."""
+    def opened(self, scenario, result, *armed):
+        """Pass: the app itself is visible, one click closes it and the previous session was resumed."""
         app = result.get("app", -1)
-        note = ("hung" if result["hung"] else result.get("message") or
-                ("empty window" if app < 0 else "" if result["kept"] else "restarted Android"))
-        note = result.get("harness", note)
-        self.add(scenario, app > 0 and not result["hung"] and not result.get("message") and (result["kept"] or not need_session),
-                 app if app > 0 else None, note.replace("\r", "").replace("\n", " ")[:90], result)
+        if "harness" in result or any(not r.get("armed") for r in armed):
+            sys.exit("The fault for '%s' did not work, so the result would mean nothing: %s" % (scenario, result))
+        problem = ("hung" if result["hung"] else result.get("message") or ("empty window" if app < 0 else
+                   "opened again after closing" if result.get("reopened") else "" if result["kept"] else "restarted Android"))
+        self.add(scenario, not problem, app if app > 0 else None, problem[:90], result)
 
 
 def files(folder):
@@ -106,12 +111,16 @@ def files(folder):
 def evaluate(v, wanted, repeat, work):
     has = lambda name: not wanted or name in wanted
     if has("setup"):
+        v.stop(v.data)
         shutil.rmtree(v.data, ignore_errors=True)
         cancelled = v.run("setup-cancel", "setup", "4")
         time.sleep(2)
-        left = sum(p.stat().st_size for p in files(v.data)) / 1e6
-        cancelled["files"] = [str(p.relative_to(v.data)) for p in files(v.data)][:20]
-        v.add("cancel setup", left < 1 and not cancelled["hung"], cancelled["seconds"], "%.0f MB left behind" % left, cancelled)
+        # Small tools that were already complete may stay, the next setup uses them. Android itself may not.
+        left = files(v.data)
+        android = [p for p in left if {"avd", "system-images", "emulator"} & set(p.relative_to(v.data).parts)]
+        size = sum(p.stat().st_size for p in left) / 1e6
+        cancelled["files"] = [str(p.relative_to(v.data)) for p in left][:40]
+        v.add("cancel setup", not android and size < 100 and cancelled.get("cancelled") and not cancelled["hung"], cancelled["seconds"], "%.0f MB of finished tools kept%s" % (size, ", unfinished Android left behind" if android else ""), cancelled)
         r = v.run("setup", "setup", limit=500)
         v.add("first setup", r.get("ready") and not r["hung"], r["seconds"],
               "longest standstill %s s %s" % (r.get("quiet"), "" if r.get("ready") else r.get("message", "")), r)
@@ -125,16 +134,26 @@ def evaluate(v, wanted, repeat, work):
         for _ in range(repeat if has(scenario.replace(" ", "-")) else 0):
             armed = v.open(scenario + " arm", fault)
             time.sleep(4)
-            r = v.open(scenario)
-            if not armed.get("armed"):
-                r["harness"] = "fault was not armed"
-            v.opened(scenario, r)
-    for scenario, ms in (("drop at start", 300), ("drop while open", 2500)):
+            v.opened(scenario, v.open(scenario), armed)
+    for scenario, fault in (("drop at start", "drop:300"), ("drop while open", "drop:2500")):
         for _ in range(repeat if has("drop") else 0):
-            v.opened(scenario, v.open(scenario, "drop:%d" % ms))
-            v.open("after drop")
+            r = v.open(scenario, fault)
+            v.opened(scenario, r, r)
+            v.opened("reopen after drop", v.open("after drop"))
+    for _ in range(repeat if has("drop") else 0):
+        r = v.open("close during drop", "drop-close:2500")
+        if not r.get("armed"):
+            sys.exit("The connection was not dropped.")
+        v.add("close during drop", not (r["hung"] or r.get("reopened") or r.get("message")), round(r.get("closed", 0) - r.get("closing", 0), 1),
+              "hung" if r["hung"] else "opened again after closing" if r.get("reopened") else r.get("message", "")[:90], r)
+        v.open("after close")
     for _ in range(repeat if has("cancel") else 0):
-        v.open("cancel", "cancel:900")
+        left = v.left
+        r = v.open("cancel", "cancel:900")
+        if r["window"] > 0 and v.ref != "v0.0.4":
+            v.add("cancel, then reopen", False, None, "opened although cancelled", r)
+            continue
+        v.left = v.left or left  # nobody was there to write a new note
         v.opened("cancel, then reopen", v.open("reopen after cancel"))
     if has("quit"):
         r = v.open("quit", "quit")
@@ -154,10 +173,15 @@ def update(old, versions, work):
         if not old.run("update-setup", "setup", data=data, limit=500).get("ready"):
             sys.exit("Setup of %s failed." % old.ref)
         old.open("update-first", data=data)
+        old.stop(data)
+        (work / "update-note").write_text(old.left)
         copy(data, saved)
+    old.left = (work / "update-note").read_text()
     for v in versions:
+        old.stop(data)
         copy(saved, data)
-        v.opened("open 0.0.4 profile", v.open("update", data=data), need_session=False)
+        v.left = old.left
+        v.opened("open 0.0.4 profile", v.open("update", data=data))
         v.opened("0.0.4 profile, 2nd open", v.open("update-second", data=data))
 
 
@@ -189,6 +213,9 @@ def main():
     parser.add_argument("--repeat", type=int, default=3)
     options = parser.parse_args()
     work, wanted = work_folder(), set(filter(None, options.only.split(",")))
+    unknown = wanted - set("setup reopen slow-display 20-s-pause drop cancel quit missing update".split())
+    if unknown:
+        sys.exit("Unknown scenario: " + ", ".join(unknown))
     versions = [Version(ref, work) for ref in options.versions]
     for v in versions:
         v.build()
@@ -200,12 +227,15 @@ def main():
             if wanted != {"update"}:
                 evaluate(v, wanted, options.repeat, work)
         finally:
+            v.stop(v.data)
             save()
-    if (not wanted or "update" in wanted) and versions[0].ref == "v0.0.4":
+    if (not wanted or "update" in wanted) and len(versions) > 1 and versions[0].ref == "v0.0.4":
         update(versions[0], versions[1:], work)
     save()
     table([r for v in versions for r in v.rows], options.versions)
     print("\n" + str(output))
+    # The newest version decides. Older ones are only there for comparison.
+    sys.exit(not all(r["passed"] for r in versions[-1].rows))
 
 
 if __name__ == "__main__":
