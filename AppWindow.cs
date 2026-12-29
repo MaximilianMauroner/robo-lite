@@ -121,7 +121,7 @@ sealed class AppWindow {
             await Task.Run(()=>{
                 session.Connect(cancel.Token,progress);
                 // Without this check a missing app would show an empty Android screen.
-                if(!warm && session.Cold)session.Version(package);
+                if(!warm)session.Require(package);
             });
             cancel.Token.ThrowIfCancellationRequested();
             work.Complete();

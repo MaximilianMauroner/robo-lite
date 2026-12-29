@@ -178,8 +178,6 @@ sealed class AndroidSession : IDisposable {
         cancel.ThrowIfCancellationRequested();
     }
     bool connected;
-    // Android was started from disk, not resumed.
-    public bool Cold {get;private set;}
     DateTime previousSnapshot;
     string Snapshot {get{return Path.Combine(Bootstrap.Avds,target+".avd","snapshots","default_boot","snapshot.pb");}}
     string DirtyRam {get{return Path.Combine(Path.GetDirectoryName(Snapshot),"ram.img.dirty");}}
@@ -209,7 +207,6 @@ sealed class AndroidSession : IDisposable {
     void Boot(CancellationToken cancel,bool quick,Action<string,int> progress){
         cancel.ThrowIfCancellationRequested();
         if(serial==null){
-            Cold=!quick;
             if(!quick)cores=Cores;
             var player=Path.Combine(root,"emulator","emulator.exe");
             // The emulator raises 1536 MB to its own minimum of 2560 MB for Android 14.
@@ -266,6 +263,10 @@ sealed class AndroidSession : IDisposable {
         if(!result.Contains("Success"))throw Errors.Android(result).Fail();
         Flush();
         InstalledSize.Refresh();
+    }
+    public void Require(string package){
+        if(!Adb("-s "+serial+" shell \"pm path "+package+" || true\"").StartsWith("package:",StringComparison.Ordinal))
+            throw Errors.NotInstalled.Fail();
     }
     public long Version(string package){
         if(!Regex.IsMatch(package,@"\A[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+\z"))

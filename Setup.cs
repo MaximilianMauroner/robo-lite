@@ -417,6 +417,7 @@ partial class Setup : AdaptiveForm {
         }
         android.Show(null);
         token.ThrowIfCancellationRequested();
+        if(android.Downloaded.IsFaulted)await android.Downloaded; // Android cannot continue. Report the cause.
         work.Begin(4,4,AppLabel+" wird installiert …",id==Manusa.Package?"EsatInstall":"AppInstall");
         placing.Start();
         Commit(true);
