@@ -193,11 +193,12 @@ partial class Setup : AdaptiveForm {
     }
     void CancelTransfer(){
         if(cancellation==null || committed)return;
-        cancelDownload.Enabled=false;
+        next.Enabled=cancelDownload.Enabled=false;
         work.Stop();Measure(-1); // no late progress over this message, but a moving bar
         status.Text="Wird abgebrochen. Bitte warten …";cancellation.Cancel();
     }
     void DownloadMode(bool downloading){
+        next.Enabled=true;
         if(downloading){
             cancellation=new CancellationTokenSource();
             cancelDownload.Enabled=true;

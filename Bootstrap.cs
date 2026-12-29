@@ -151,8 +151,8 @@ static class Bootstrap {
     static bool Present(string folder,string marker){return File.Exists(Path.Combine(Root,folder,marker));}
     // A folder appears under its final name only once it is complete.
     static void Place(string folder,string marker,Action<string,string> fill,CancellationToken cancel){
+        if(Present(folder,marker))return; // Nothing left to cancel.
         cancel.ThrowIfCancellationRequested();
-        if(Present(folder,marker))return;
         string destination=Path.Combine(Root,folder);
         string work=Path.Combine(Root,Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);

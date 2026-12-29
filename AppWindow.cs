@@ -173,6 +173,16 @@ sealed class AppWindow {
         }
         return " --new-display="+width+"x"+height+"/"+density+(portrait?"":" --flex-display");
     }
+    // Start the app once when scrcpy reports that it did not. Otherwise its window stays empty.
+    async Task StartSkipped(Task<int> opened,Task<bool> skipped){
+        if(!await skipped.ConfigureAwait(false))return;
+        int display=await opened.ConfigureAwait(false);
+        if(display<=0)return;
+        await Task.Run(()=>{
+            try{session.Launch(package,display);}
+            catch(IOException ex){Debug.WriteLine(ex.Message);}
+        }).ConfigureAwait(false);
+    }
     async Task ShowApp(bool silent,bool software){
         string iconDir=Path.Combine(Bootstrap.Root,"Fenstersymbol");
         Directory.CreateDirectory(iconDir);
@@ -193,21 +203,22 @@ sealed class AppWindow {
         start.EnvironmentVariables["ADB"]=session.AdbPath;
         start.EnvironmentVariables["SCRCPY_ICON_DIR"]=iconDir;
         using(var window=Process.Start(start)){
-            bool skipped=false;
             var opened=new TaskCompletionSource<int>();
-            Func<StreamReader,string> read=stream=>{
+            var skipped=new TaskCompletionSource<bool>();
+            Func<StreamReader,Task<string>> read=stream=>Task.Factory.StartNew(()=>{
                 var all=new StringBuilder();
                 string line;
                 while((line=stream.ReadLine())!=null){
                     all.AppendLine(line);
-                    int shown=AppLifetime.NewDisplay(line);
-                    if(shown>0)opened.TrySetResult(shown);
-                    if(AppLifetime.Skipped(line))Volatile.Write(ref skipped,true);
+                    int id=AppLifetime.NewDisplay(line);
+                    if(id>0)opened.TrySetResult(id);
+                    if(AppLifetime.Skipped(line))skipped.TrySetResult(true);
                 }
                 return all.ToString();
-            };
-            var error=Task.Run(()=>read(window.StandardError));
-            var output=Task.Run(()=>read(window.StandardOutput));
+            },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+            var error=read(window.StandardError);
+            var output=read(window.StandardOutput);
+            var rescue=StartSkipped(opened.Task,skipped.Task);
             bool visible=false;
             var timer=Stopwatch.StartNew();
             while(!window.HasExited){
@@ -235,8 +246,6 @@ sealed class AppWindow {
                                 endedInAndroid=PostMessage(current,0x10,IntPtr.Zero,IntPtr.Zero); // WM_CLOSE
                         },null);
                     })){
-                        var watch=lifetime;
-                        var ensured=opened.Task.ContinueWith(t=>watch.Ensure(t.Result,()=>Volatile.Read(ref skipped)),TaskScheduler.Default);
                         try{await Task.Run(()=>window.WaitForExit());}
                         finally{mirror=IntPtr.Zero;}
                     }
@@ -244,6 +253,9 @@ sealed class AppWindow {
                 }
                 await Task.Delay(120);
             }
+            // Do not start an app while Android is being updated or saved.
+            opened.TrySetResult(-1);skipped.TrySetResult(false);
+            await rescue;
             if(cancel.IsCancellationRequested)return;
             if(!visible || window.ExitCode!=0){
                 string log=(await output)+"\n"+(await error);
